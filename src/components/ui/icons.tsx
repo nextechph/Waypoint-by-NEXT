@@ -161,3 +161,5 @@ export const Lightning = make(P.Lightning, 'Lightning');
 export const ArrowUpRight = make(P.ArrowUpRight, 'ArrowUpRight');
 export const Command = make(P.Command, 'Command');
 export const Person = make(P.UserCircle, 'Person');
+
+export const Cloud = make(P.Cloud, 'Cloud');

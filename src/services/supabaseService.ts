@@ -379,6 +379,7 @@ export const supabaseService = {
           id: b.id,
           name: b.name,
           color: b.color,
+          background: b.background,
           type: bType,
           description: bDescription,
           createdBy: b.created_by,
@@ -1174,6 +1175,7 @@ export const supabaseService = {
         id: b.id,
         name: b.name,
         color: b.color || '#6366f1',
+        background: b.background,
         createdBy: b.created_by,
         members: bMembers,
         columns: bColumns,
@@ -1455,7 +1457,9 @@ export const supabaseService = {
       const dbPatch: any = { updated_at: new Date().toISOString() };
       if (patch.name !== undefined) dbPatch.name = patch.name.trim();
       if (patch.color !== undefined) dbPatch.color = patch.color;
-      const { error } = await supabase.from('boards').update(dbPatch).eq('id', boardId);
+      if (patch.background !== undefined) dbPatch.background = patch.background;
+      const update = supabase.from('boards').update(dbPatch).eq('id', boardId);
+      const { error } = patch.background !== undefined ? await update.select('id').single() : await update;
       if (error) {
         console.error('[SupabaseService] Error updating board:', error);
         throw error;

@@ -79,7 +79,7 @@ export function InboxDrawer({
     if (!dragState || dragState.fromInbox || !board) return;
 
     moveColumnCardToInbox(dragState.cardId, dragState.fromColId);
-    showToast('Moved card to Inbox', 'info');
+    showToast('Moved card to backlog', 'info');
   };
 
   const handleAddCard = (e: React.FormEvent) => {
@@ -87,20 +87,20 @@ export function InboxDrawer({
     if (!newTitle.trim() || !board) return;
     addInboxCard(newTitle.trim(), board.id);
     setNewTitle('');
-    showToast('Employee request added to Inbox', 'success');
+    showToast('Task added to backlog', 'success');
   };
 
   const handleDeleteCard = (e: React.MouseEvent, card: CardType) => {
     e.stopPropagation();
     showConfirm({
       title: `Delete "${card.title}"?`,
-      message: `Are you sure you want to permanently delete this concern from your Inbox? This action cannot be undone.`,
+      message: `Are you sure you want to permanently delete this concern from your backlog? This action cannot be undone.`,
       confirmText: 'Delete Concern',
       variant: 'danger',
       icon: 'trash',
       onConfirm: () => {
         deleteInboxCard(card.id);
-        showToast('Inbox concern deleted', 'info');
+        showToast('Backlog task deleted', 'info');
       }
     });
   };
@@ -251,7 +251,7 @@ export function InboxDrawer({
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <h3 style={{ margin: 0, fontSize: 14, fontWeight: 700, color: 'hsl(var(--foreground))' }}>
-                  Inbox
+                  Backlog
                 </h3>
                 <span
                   style={{
@@ -281,7 +281,7 @@ export function InboxDrawer({
                 alignItems: 'center',
                 justifyContent: 'center',
               }}
-              title="Close Inbox"
+              title="Close backlog"
             >
               <X size={18} />
             </button>
@@ -372,7 +372,7 @@ export function InboxDrawer({
                   gap: 6,
                 }}
               >
-                <Inbox size={14} /> Drop card here to move to Inbox
+                <Inbox size={14} /> Drop card here to move to backlog
               </div>
             )}
 
@@ -390,7 +390,7 @@ export function InboxDrawer({
                 }}
               >
                 <Inbox size={28} style={{ opacity: 0.35 }} />
-                <span>No inbox items yet.</span>
+                <span>No backlog tasks yet.</span>
                 <span style={{ fontSize: 11, opacity: 0.7 }}>
                   Add a new concern below or drag a card here from the board.
                 </span>
@@ -625,7 +625,7 @@ export function InboxDrawer({
                   flexShrink: 0,
                   transition: 'background 0.15s ease',
                 }}
-                title="Add to Inbox"
+                title="Add to backlog"
               >
                 <Plus size={14} />
               </button>

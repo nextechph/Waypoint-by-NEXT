@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import type { Board } from '../types';
 import { formatBytes, sortMembersWithOwnerFirst } from '../utils';
 import {
-  projectMilestones, projectStats, projectHealth, formatShortDate, timeAgo, type Milestone,
+  toDate, dayDiff, projectMilestones, projectStats, projectHealth, formatShortDate, timeAgo, type Milestone,
 } from '../lib/workspace';
 import { AvatarStack, Eyebrow, EmptyState } from './wp/primitives';
 import heroImg from '../assets/login-hero.jpg';
@@ -63,7 +63,7 @@ interface OverviewProps {
   editable: boolean;
 }
 
-export type ProjectTab = 'overview' | 'milestones' | 'tasks' | 'calendar' | 'files' | 'activity';
+export type ProjectTab = 'overview' | 'milestones' | 'tasks' | 'calendar' | 'files' | 'activity' | 'chat' | 'notes';
 
 export function OverviewTab({ board, onOpenCard, onAddTask, onShowTab, onInvite, onOpenTimeline, editable }: OverviewProps) {
   const stats = projectStats(board);
@@ -71,18 +71,23 @@ export function OverviewTab({ board, onOpenCard, onAddTask, onShowTab, onInvite,
   const health = projectHealth(board);
   const members = sortMembersWithOwnerFirst(board.members || [], board.createdBy);
   const owner = members.find(m => m.role === 'owner') || members.find(m => m.email && board.createdBy && m.email.toLowerCase() === board.createdBy.toLowerCase()) || members[0];
+  const upcoming = board.columns.flatMap(col=>col.cards || [])
+    .filter(c=>!c.completed && !c.actualEndDate && c.dueDate)
+    .sort((a,b)=>+toDate(a.dueDate!)- +toDate(b.dueDate!));
+  const next = upcoming[0];
   const doneMilestones = items.filter(m => m.status === 'completed').length;
 
   return (
     <div className="wp-overview">
       <div className="wp-overview-top">
-        <div className="wp-overview-cover">
+        <button type="button" className="wp-overview-cover ux-preview" onClick={()=>next?onOpenCard(next.id):onShowTab('tasks')}>
           <img src={heroImg} alt="" />
-          <div className="wp-overview-cover-text">
-            <Eyebrow style={{ color: 'rgba(255,255,255,0.65)' }}>{board.type === 'roadmap' ? 'Roadmap' : 'Project'}</Eyebrow>
-            <span>{board.name}</span>
-          </div>
-        </div>
+          <span className="wp-overview-cover-text">
+            <Eyebrow style={{color:'white'}}>{next ? (dayDiff(toDate(next.dueDate!),new Date())<0?'Overdue':'Next deadline') : 'Project work'}</Eyebrow>
+            <span>{next ? next.title : stats.total ? stats.total-stats.done+' open tasks' : 'No tasks yet'}</span>
+            <small>{next ? formatShortDate(next.dueDate!)+' · Open task' : board.type==='roadmap'?'Open roadmap':'Open board'} ↗</small>
+          </span>
+        </button>
 
         <section className="wp-panel">
           <Eyebrow>Project details</Eyebrow>
@@ -115,7 +120,7 @@ export function OverviewTab({ board, onOpenCard, onAddTask, onShowTab, onInvite,
           </div>
           <MilestoneRows items={items.slice(0, 5)} onOpenCard={onOpenCard} />
           {!fromTasks && (
-            <p className="wp-muted-sm wp-hint">Tip: open any task and tick “Mark as a milestone” to build this project’s journey.</p>
+            <p className="wp-muted-sm wp-hint">Select “Mark as a milestone” in a task to feature it here.</p>
           )}
         </section>
 
@@ -162,7 +167,7 @@ export function MilestonesTab({ board, onOpenCard }: { board: Board; onOpenCard:
           <strong>Milestones, not just tasks.</strong> This project has no milestones yet, so its workflow stages are shown. Open a task and mark it as a milestone to chart the journey.
         </div>
       )}
-      {items.length === 0 ? <EmptyState title="No milestones yet" /> : (
+      {items.length === 0 ? <EmptyState illustration="milestones" title="No milestones yet" /> : (
         <ul className="wp-ms-cards">
           {items.map((m, i) => (
             <li key={m.id} className={m.status}>
@@ -184,17 +189,18 @@ export function MilestonesTab({ board, onOpenCard }: { board: Board; onOpenCard:
 }
 
 /* ── Files tab ──────────────────────────────────────────── */
-export function FilesTab({ board, onOpenCard }: { board: Board; onOpenCard: (cardId: string) => void }) {
+export function FilesTab({ board, onOpenCard, search = '' }: { search?: string; board: Board; onOpenCard: (cardId: string) => void }) {
   const files = useMemo(() => {
     const out: Array<{ id: string; name: string; size: number; addedAt: string; dataUrl: string; cardId: string; cardTitle: string }> = [];
     [...(board.columns || []).flatMap(c => c.cards || []), ...(board.inboxCards || [])].forEach(card => {
       (card.attachments || []).forEach(a => out.push({ ...a, cardId: card.id, cardTitle: card.title }));
       (card.comments || []).forEach(cm => (cm.attachments || []).forEach(a => out.push({ ...a, cardId: card.id, cardTitle: card.title })));
     });
-    return out.sort((a, b) => (b.addedAt || '').localeCompare(a.addedAt || ''));
-  }, [board]);
+    return out.filter(f => [f.name, f.cardTitle].join(' ').toLowerCase().includes(search.trim().toLowerCase())).sort((a, b) => (b.addedAt || '').localeCompare(a.addedAt || ''));
+  }, [board, search]);
 
-  if (!files.length) return <div className="wp-tab-page"><EmptyState title="No files yet" body="Files attached to tasks and comments in this project collect here." /></div>;
+  if (search && !files.length) return <p className="space-empty">No matching attachments.</p>;
+  if (!files.length) return <div className="wp-tab-page"><EmptyState illustration="files" title="No files yet" body="Files attached to tasks and comments in this project collect here." /></div>;
   return (
     <div className="wp-tab-page">
       <table className="wp-table">
@@ -227,7 +233,7 @@ export function ActivityTab({ board, onOpenCard }: { board: Board; onOpenCard: (
     return out.filter(e => e.time).sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime()).slice(0, 80);
   }, [board]);
 
-  if (!events.length) return <div className="wp-tab-page"><EmptyState title="No activity yet" /></div>;
+  if (!events.length) return <div className="wp-tab-page"><EmptyState illustration="activity" title="No activity yet" /></div>;
   return (
     <div className="wp-tab-page narrow">
       <ol className="wp-feed">

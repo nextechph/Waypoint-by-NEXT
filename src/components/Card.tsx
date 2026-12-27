@@ -130,6 +130,7 @@ export default function Card({
     card.coverAttachmentId ? a.id === card.coverAttachmentId : isImageAttachment(a)
   );
   const priority  = getPriority(card);
+  const completedSteps = card.subtasks?.filter(t=>t.done).length ?? 0;
   const icon      = getCardIcon(card);
 
   const col = board?.columns.find(c => c.id === colId);
@@ -310,13 +311,18 @@ export default function Card({
         </div>
       )}
 
+      <div className="card-title">{card.title}</div>
+
       {/* Reference + priority */}
       <div className="wpc-top">
         <span className="wpc-ref">{getDisplayId(card)}</span>
         <span className={`wpc-priority p-${priority.label.toLowerCase()}`} title={`Priority: ${priority.label}`}>{priority.label}</span>
       </div>
 
-      <div className="card-title">{card.title}</div>
+      {!!card.subtasks?.length && <div className="ux-checks">
+        <progress aria-label="Subtask completion" value={completedSteps} max={card.subtasks.length}/>
+        {completedSteps}/{card.subtasks.length} subtasks
+      </div>}
 
       {(labelHtml.length > 0 || linkedRoadmap) && (
         <div className="wpc-labels">
@@ -337,7 +343,7 @@ export default function Card({
             </span>
           )}
           {labelHtml.map(lbl => lbl && (
-            <span key={lbl.id} className="wpc-label">{lbl.name}</span>
+            <span key={lbl.id} className="wpc-label"><i className="wp-label-dot" style={{ background: lbl.color }} />{lbl.name}</span>
           ))}
         </div>
       )}

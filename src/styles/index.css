@@ -128,23 +128,11 @@ h1, h2, h3,
 }
 
 /* Custom Scrollbar - Soft Inset */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: hsl(var(--muted-foreground) / 0.3);
-  border-radius: 9999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: hsl(var(--muted-foreground) / 0.5);
-}
-::-webkit-scrollbar-corner {
-  background: transparent;
-}
+
+
+
+
+
 
 /* ══ Layout Structure ═════════════════════════════════════ */
 .app-layout {
@@ -776,22 +764,11 @@ h1, h2, h3,
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: thin;
-  scrollbar-color: hsl(var(--muted-foreground) / 0.3) transparent;
 }
 
-.column-cards::-webkit-scrollbar {
-  width: 5px;
-}
-.column-cards::-webkit-scrollbar-track {
-  background: transparent;
-}
-.column-cards::-webkit-scrollbar-thumb {
-  background: hsl(var(--muted-foreground) / 0.25);
-  border-radius: 9999px;
-}
-.column-cards::-webkit-scrollbar-thumb:hover {
-  background: hsl(var(--muted-foreground) / 0.45);
-}
+
+
+
 
 .column-cards::after {
   content: '';
@@ -1074,7 +1051,8 @@ h1, h2, h3,
 .glass-calendar-grid {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  grid-auto-rows: 106px;
+  grid-auto-rows: minmax(54px, 1fr);
+  min-height: 0;
   gap: 10px;
   flex: 1;
 }
@@ -1084,9 +1062,8 @@ h1, h2, h3,
   box-shadow: var(--neu-shadow-raised-sm);
   border-radius: 12px;
   padding: 8px 10px;
-  height: 106px;
-  min-height: 106px;
-  max-height: 106px;
+  min-height: 0;
+  container-type: size;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -1342,22 +1319,11 @@ h1, h2, h3,
   gap: 14px;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: hsl(var(--muted-foreground) / 0.35) transparent;
 }
 
-.modal-body::-webkit-scrollbar {
-  width: 6px;
-}
-.modal-body::-webkit-scrollbar-track {
-  background: transparent;
-}
-.modal-body::-webkit-scrollbar-thumb {
-  background: hsl(var(--muted-foreground) / 0.3);
-  border-radius: 9999px;
-}
-.modal-body::-webkit-scrollbar-thumb:hover {
-  background: hsl(var(--muted-foreground) / 0.55);
-}
+
+
+
 
 .card-modal-grid {
   overflow-y: auto !important;
@@ -1764,7 +1730,6 @@ select option {
   flex-direction: column;
   gap: 14px;
   scrollbar-width: thin;
-  scrollbar-color: hsl(var(--muted-foreground) / 0.35) transparent;
 }
 
 .roadmap-modal-footer {
@@ -2255,22 +2220,11 @@ select option {
 
 .roadmap-canvas-scroll-area {
   scrollbar-width: thin;
-  scrollbar-color: hsl(var(--primary) / 0.4) transparent;
 }
-.roadmap-canvas-scroll-area::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
-}
-.roadmap-canvas-scroll-area::-webkit-scrollbar-track {
-  background: hsl(var(--secondary) / 0.25);
-}
-.roadmap-canvas-scroll-area::-webkit-scrollbar-thumb {
-  background: hsl(var(--muted-foreground) / 0.35);
-  border-radius: 4px;
-}
-.roadmap-canvas-scroll-area::-webkit-scrollbar-thumb:hover {
-  background: hsl(var(--primary) / 0.7);
-}
+
+
+
+
 
 .roadmap-timeline-header {
   height: 42px;
@@ -2951,3 +2905,15 @@ select option {
 @import './mobile.css';
 
 
+
+.wp-date-popup > * { flex-shrink: 0; }
+@container (height < 78px) {
+  .glass-calendar-day > div:nth-child(2) > div:nth-child(n+2) { display: none !important; }
+}
+@container (height < 52px) {
+  .glass-calendar-day > div:nth-child(2) { display: none !important; }
+}
+
+@container (width < 84px) {
+  .calendar-count-unit { display: none; }
+}

@@ -3,8 +3,13 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
 const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL || '').trim();
 const supabaseAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
 
+export const localDemoEnabled = typeof window !== 'undefined' &&
+  ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname) &&
+  import.meta.env.VITE_LOCAL_DEMO !== 'false';
+
 export const isSupabaseConfigured = (): boolean => {
   return (
+    !localDemoEnabled &&
     typeof supabaseUrl === 'string' &&
     supabaseUrl.length > 0 &&
     supabaseUrl.startsWith('https://') &&

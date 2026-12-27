@@ -1,0 +1,42 @@
+.empty-art {
+  display:grid;
+  place-items:center;
+  width:116px;
+  height:98px;
+  position:relative;
+  isolation:isolate;
+  flex:none;
+  margin:0 auto;
+  background:radial-gradient(ellipse,rgb(var(--art-accent) / .17),transparent 70%);
+}
+.empty-art::before,.empty-art::after,.empty-art-face {
+  content:"";
+  position:absolute;
+  width:66%;
+  height:70%;
+  border-radius:14%;
+}
+.empty-art::before {
+  background:rgb(var(--art-accent) / .60);
+  transform:translate(-9%, -7%) rotate(-15deg);
+}
+.empty-art::after {
+  z-index:-1;
+  background:rgb(var(--art-accent));
+  transform:translate(10%, -8%) rotate(13deg);
+}
+.empty-art-face {
+  display:grid;
+  place-items:center;
+  transform:translateY(6%) rotate(-6deg);
+  background:linear-gradient(145deg,#f5f8fc 0%,rgb(var(--art-accent)) 100%);
+  color:#253748;
+  box-shadow:inset 0 1px 1px #fff,0 10px 24px #10162235;
+}
+.empty-art-face svg {width:47%;height:55%}
+.empty-art.compact {width:70px;height:62px;margin:0}
+.wp-empty>.library-art {display:block;margin:10px auto 20px}
+@media(prefers-reduced-motion:no-preference) {
+  .empty-art-face {transition:transform 240ms var(--wp-settle,ease-out)}
+  .empty-art:hover .empty-art-face {transform:translateY(1%) rotate(-2deg)}
+}

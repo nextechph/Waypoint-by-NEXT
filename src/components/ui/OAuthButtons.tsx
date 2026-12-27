@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useAuthStore, OAUTH_PROVIDER_LABEL, type OAuthProvider } from '../../store/useAuthStore';
+import { localDemoEnabled } from '../../lib/supabase';
 import { useToastStore } from '../../store/useToastStore';
 
 const MARKS: Record<OAuthProvider, React.ReactNode> = {
@@ -39,6 +40,10 @@ export default function OAuthButtons({ disabled, onBusyChange, providers = ['goo
   const [busy, setBusy] = useState<OAuthProvider | null>(null);
 
   const start = async (provider: OAuthProvider) => {
+    if (localDemoEnabled) {
+      showToast('Use email and a made-up password to sign into the local demo.', 'info');
+      return;
+    }
     setBusy(provider);
     onBusyChange?.(true);
     try {

@@ -91,7 +91,7 @@ export const useNotifStore = create<NotifState>()(
         set(s => ({
           notifications: s.notifications.filter(n => n.id !== id)
         }));
-        if (supabaseService.isConfigured()) {
+        if (!id.startsWith('account-') && !id.startsWith('memo-') && supabaseService.isConfigured()) {
           supabaseService.deleteNotification(id);
         }
       },

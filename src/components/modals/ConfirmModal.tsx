@@ -1,236 +1,59 @@
-import React, { useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { modalMotion } from '../../lib/motion';
-import { Trash2, LogOut, AlertTriangle, Info, X } from '../ui/icons';
-import { useConfirmStore } from '../../store/useConfirmStore';
+import {useEffect,useRef} from 'react';
+import {Trash2,LogOut,AlertTriangle,Info,X} from '../ui/icons';
+import {useConfirmStore} from '../../store/useConfirmStore';
 
-export default function ConfirmModal() {
-  const { config, isOpen, closeConfirm } = useConfirmStore();
+export default function ConfirmModal(){
+  const {config,isOpen,closeConfirm}=useConfirmStore();
+  const ref=useRef<HTMLDialogElement>(null);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        config?.onCancel?.();
-        closeConfirm();
-      } else if (e.key === 'Enter') {
-        config?.onConfirm();
-        closeConfirm();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, config, closeConfirm]);
+  useEffect(()=>{
+    if(!isOpen)return;
+    const dialog=ref.current;
+    dialog?.showModal();
+    return ()=>dialog?.close();
+  },[isOpen]);
 
-  if (!isOpen || !config) return null;
+  if(!isOpen||!config)return null;
 
-  const isDanger = config.variant === 'danger' || !config.variant;
-  const isWarning = config.variant === 'warning';
-
-  const renderIcon = () => {
-    if (config.icon === 'logout') {
-      return (
-        <div
-          style={{
-            width: 44,
-            height: 44,
-            borderRadius: 12,
-            backgroundColor: 'hsl(var(--destructive) / 0.12)',
-            color: 'hsl(var(--destructive))',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            flexShrink: 0,
-          }}
-        >
-          <LogOut size={22} />
-        </div>
-      );
-    }
-    if (config.icon === 'alert' || isWarning) {
-      return (
-        <div
-          style={{
-            width: 44,
-            height: 44,
-            borderRadius: 12,
-            backgroundColor: 'hsl(var(--warning, 38 92% 50%) / 0.15)',
-            color: '#f59e0b',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            flexShrink: 0,
-          }}
-        >
-          <AlertTriangle size={22} />
-        </div>
-      );
-    }
-    if (config.icon === 'info') {
-      return (
-        <div
-          style={{
-            width: 44,
-            height: 44,
-            borderRadius: 12,
-            backgroundColor: 'hsl(var(--primary) / 0.15)',
-            color: 'hsl(var(--primary))',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            flexShrink: 0,
-          }}
-        >
-          <Info size={22} />
-        </div>
-      );
-    }
-
-    // Default danger/trash icon
-    return (
-      <div
-        style={{
-          width: 44,
-          height: 44,
-          borderRadius: 12,
-          backgroundColor: 'hsl(var(--destructive) / 0.12)',
-          color: 'hsl(var(--destructive))',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          flexShrink: 0,
-        }}
-      >
-        <Trash2 size={22} />
-      </div>
-    );
+  const danger=!config.variant||config.variant==='danger';
+  const warning=config.variant==='warning';
+  const Icon=config.icon==='logout'?LogOut:warning||config.icon==='alert'?AlertTriangle:
+    config.icon==='info'||!danger?Info:Trash2;
+  const cancel=()=>{
+    closeConfirm();
+    config.onCancel?.();
   };
-
-  return (
-    <AnimatePresence>
-      <div
-        className="modal-overlay"
-        style={{
-          position: 'fixed',
-          inset: 0,
-          backgroundColor: 'rgba(15, 23, 42, 0.45)',
-          backdropFilter: 'blur(8px)',
-          WebkitBackdropFilter: 'blur(8px)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 10000,
-          padding: 20,
-        }}
-        onClick={() => {
-          config.onCancel?.();
-          closeConfirm();
-        }}
-      >
-        <motion.div
-          {...modalMotion}
-          className="modal"
-          style={{
-            maxWidth: 420,
-            width: '100%',
-            backgroundColor: 'hsl(var(--card))',
-            borderRadius: 18,
-            boxShadow: 'var(--neu-shadow-floating), 0 24px 48px -12px rgba(0, 0, 0, 0.35)',
-            border: '1px solid hsl(var(--border) / 0.6)',
-            padding: 0,
-            overflow: 'hidden',
-          }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div style={{ padding: '24px 24px 16px 24px', display: 'flex', gap: 16, alignItems: 'flex-start' }}>
-            {renderIcon()}
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <h3
-                  style={{
-                    fontSize: 16,
-                    fontWeight: 700,
-                    color: 'hsl(var(--foreground))',
-                    margin: 0,
-                    lineHeight: 1.3,
-                  }}
-                >
-                  {config.title || (isDanger ? 'Are you sure?' : 'Confirm Action')}
-                </h3>
-                <motion.button
-                  whileTap={{ scale: 0.92 }}
-                  className="icon-btn"
-                  style={{ width: 26, height: 26, marginTop: -4, marginRight: -4 }}
-                  onClick={() => {
-                    config.onCancel?.();
-                    closeConfirm();
-                  }}
-                >
-                  <X size={14} />
-                </motion.button>
-              </div>
-              <p
-                style={{
-                  fontSize: 13,
-                  color: 'hsl(var(--muted-foreground))',
-                  lineHeight: 1.5,
-                  margin: 0,
-                }}
-              >
-                {config.message}
-              </p>
-            </div>
-          </div>
-
-          <div
-            style={{
-              padding: '14px 24px 20px 24px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'flex-end',
-              gap: 10,
-              backgroundColor: 'hsl(var(--card))',
-              borderTop: '1px solid hsl(var(--border) / 0.3)',
-            }}
-          >
-            <motion.button
-              whileTap={{ scale: 0.95 }}
-              type="button"
-              className="btn btn-secondary"
-              style={{ fontSize: 12.5, padding: '7px 16px' }}
-              onClick={() => {
-                config.onCancel?.();
-                closeConfirm();
-              }}
-            >
-              {config.cancelText || 'Cancel'}
-            </motion.button>
-            <motion.button
-              whileTap={{ scale: 0.95 }}
-              type="button"
-              className="btn"
-              style={{
-                fontSize: 12.5,
-                padding: '7px 18px',
-                fontWeight: 600,
-                backgroundColor: isDanger ? '#ef4444' : isWarning ? '#f59e0b' : 'hsl(var(--primary))',
-                color: isDanger || isWarning ? '#ffffff' : 'hsl(var(--primary-foreground))',
-                border: 'none',
-                boxShadow: isDanger
-                  ? '0 2px 8px rgba(239, 68, 68, 0.4)'
-                  : 'var(--neu-shadow-raised-sm)',
-                cursor: 'pointer',
-              }}
-              onClick={() => {
-                config.onConfirm();
-                closeConfirm();
-              }}
-            >
-              {config.confirmText || (isDanger ? 'Delete' : 'Confirm')}
-            </motion.button>
-          </div>
-        </motion.div>
-      </div>
-    </AnimatePresence>
-  );
+  return <dialog ref={ref} className="wp-dialog wp-confirm-dialog" role={danger?'alertdialog':undefined}
+    aria-labelledby="wp-confirm-title" aria-describedby={config.message?'wp-confirm-message':undefined}
+    onKeyDown={event=>{if(event.key==='Escape')event.stopPropagation();}}
+    onCancel={event=>{event.preventDefault();event.stopPropagation();cancel();}}
+    onClick={event=>{
+      if(event.target!==event.currentTarget)return;
+      const {left,right,top,bottom}=event.currentTarget.getBoundingClientRect();
+      if(event.clientX<left||event.clientX>right||event.clientY<top||event.clientY>bottom)cancel();
+    }}>
+    <form className="wp-dialog-form" onSubmit={event=>{
+      event.preventDefault();
+      const value=String(new FormData(event.currentTarget).get('value')??'').trim();
+      if(config.field?.required&&!value)return;
+      closeConfirm();
+      config.onConfirm(value);
+    }}>
+      <header className="wp-dialog-heading">
+        <span className="wp-dialog-icon" data-tone={danger?'danger':warning?'warning':undefined}><Icon size={20}/></span>
+        <h2 id="wp-confirm-title">{config.title||(danger?'Are you sure?':'Confirm action')}</h2>
+        <button type="button" className="wp-btn wp-btn-ghost wp-dialog-close" aria-label="Close" onClick={cancel}><X size={18}/></button>
+      </header>
+      {config.message&&<p id="wp-confirm-message">{config.message}</p>}
+      {config.field&&<label className="wp-dialog-field">{config.field.label}
+        <input autoFocus name="value" defaultValue={config.field.value} required={config.field.required}/>
+      </label>}
+      <footer className="wp-dialog-actions">
+        <button type="button" autoFocus={!config.field} className="wp-btn wp-btn-ghost" onClick={cancel}>{config.cancelText||'Cancel'}</button>
+        <button type="submit" className={'wp-btn '+(danger?'wp-btn-danger':'wp-btn-primary')}>
+          {config.confirmText||(danger?'Delete':'Confirm')}
+        </button>
+      </footer>
+    </form>
+  </dialog>;
 }

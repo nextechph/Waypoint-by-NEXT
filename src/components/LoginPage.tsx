@@ -3,7 +3,7 @@ import {
   ArrowRight, Eye, EyeOff, Sun, Moon, Loader2, Mail, KeyRound, CheckCircle2, RotateCcw, ArrowLeft
 } from './ui/icons';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useAuthStore } from '../store/useAuthStore';
+import { localDemoEnabled, useAuthStore } from '../store/useAuthStore';
 import { useToastStore } from '../store/useToastStore';
 import { useThemeStore } from '../store/useThemeStore';
 import heroImg from '../assets/login-hero.jpg';
@@ -215,43 +215,18 @@ export default function LoginPage() {
     transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
   });
 
-  // 3D Motion Variants for screens
   const screenVariants = {
-    initial: (direction: number) => ({
-      opacity: 0,
-      x: direction > 0 ? 30 : -30,
-      rotateY: direction > 0 ? 12 : -12,
-      scale: 0.97,
-    }),
-    animate: {
-      opacity: 1,
-      x: 0,
-      rotateY: 0,
-      scale: 1,
-      transition: {
-        type: 'spring' as const,
-        stiffness: 260,
-        damping: 24,
-      },
-    },
-    exit: (direction: number) => ({
-      opacity: 0,
-      x: direction > 0 ? -30 : 30,
-      rotateY: direction > 0 ? -12 : 12,
-      scale: 0.97,
-      transition: {
-        duration: 0.2,
-        ease: 'easeIn' as const,
-      },
-    }),
+    initial: { opacity: 0 },
+    animate: { opacity: 1, transition: { duration: 0.15 } },
+    exit: { opacity: 0, transition: { duration: 0.08 } },
   };
 
   return (
     <div
       style={{
         display: 'flex',
-        minHeight: '100dvh',
-        width: '100vw',
+        height: '100dvh',
+        width: '100%',
         position: 'relative',
         overflow: 'hidden',
         backgroundColor: 'hsl(var(--background))',
@@ -349,8 +324,8 @@ export default function LoginPage() {
       {/* ── Right Side Full-Height Login Panel ── */}
       <motion.div
         className="login-right-panel"
-        initial={{ opacity: 0, x: 24, filter: 'blur(6px)' }}
-        animate={{ opacity: 1, x: 0, filter: 'blur(0px)', transitionEnd: { filter: 'none' } }}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
         transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
         style={{
           width: '100%',
@@ -362,10 +337,11 @@ export default function LoginPage() {
           zIndex: 20,
           display: 'flex',
           flexDirection: 'column',
-          justifyContent: 'space-between',
+          justifyContent: 'flex-start',
           padding: '36px 40px',
           overflowY: 'auto',
-          perspective: 1200,
+          scrollbarGutter: 'stable',
+          overflowAnchor: 'none',
         }}
       >
         {/* Panel Top Header: Centered Theme Switcher */}
@@ -428,19 +404,18 @@ export default function LoginPage() {
           </motion.div>
         </div>
 
-        {/* Main 3D Animated Form Center Area */}
-        <div style={{ margin: 'auto 0', padding: '12px 0', transformStyle: 'preserve-3d' }}>
+        {/* Keep the form anchored below the theme switcher. */}
+        <div style={{ padding: '12px 0', flexShrink: 0 }}>
           <AnimatePresence mode="wait" initial={false}>
             {/* ── SCREEN 1 & 2: SIGN IN / CREATE ACCOUNT ── */}
             {(mode === 'signin' || mode === 'signup') && (
               <motion.div
                 key="auth-main"
-                custom={mode === 'signup' ? 1 : -1}
                 variants={screenVariants}
                 initial="initial"
                 animate="animate"
                 exit="exit"
-                style={{ display: 'flex', flexDirection: 'column', gap: 20, transformStyle: 'preserve-3d' }}
+                style={{ display: 'flex', flexDirection: 'column', gap: 20 }}
               >
                 {/* Header Typography with smooth text change */}
                 <div>
@@ -450,11 +425,7 @@ export default function LoginPage() {
                     alt="Waypoint"
                     style={{ height: 26, width: 'auto', marginBottom: 22 }}
                   />
-                  <motion.h1
-                    key={mode === 'signin' ? 'title-signin' : 'title-signup'}
-                    initial={{ opacity: 0, y: -6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.2 }}
+                  <h1 key={mode} className="auth-heading"
                     style={{
                       fontSize: 24,
                       fontWeight: 800,
@@ -464,7 +435,7 @@ export default function LoginPage() {
                     }}
                   >
                     {mode === 'signin' ? 'Welcome back' : 'Create your account'}
-                  </motion.h1>
+                  </h1>
                   <p
                     style={{
                       fontSize: 13.5,
@@ -476,12 +447,12 @@ export default function LoginPage() {
                   >
                     {mode === 'signin'
                       ? 'Sign in to continue to your workspace.'
-                      : 'Sign up to start organizing projects and sprints'}
+                      : 'Create a workspace with Waypoint.'}
                   </p>
                 </div>
 
-                {/* Inset Segmented Mode Tabs with Sliding Pill */}
-                <div
+                {/* Sign-in and account creation tabs */}
+                <div className="auth-tabs" data-mode={mode}
                   style={{
                     display: 'flex',
                     padding: 4,
@@ -492,9 +463,11 @@ export default function LoginPage() {
                     position: 'relative',
                   }}
                 >
+                  <span className="auth-tab-indicator" aria-hidden />
                   <button
                     type="button"
                     onClick={() => setMode('signin')}
+                    aria-pressed={mode === 'signin'}
                     style={{
                       flex: 1,
                       padding: '7px 0',
@@ -510,25 +483,12 @@ export default function LoginPage() {
                       transition: 'color 0.2s ease',
                     }}
                   >
-                    {mode === 'signin' && (
-                      <motion.div
-                        layoutId="active-auth-tab"
-                        style={{
-                          position: 'absolute',
-                          inset: 0,
-                          borderRadius: 9,
-                          backgroundColor: 'hsl(var(--card))',
-                          boxShadow: 'var(--neu-shadow-raised-sm)',
-                          zIndex: -1,
-                        }}
-                        transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-                      />
-                    )}
                     Sign In
                   </button>
                   <button
                     type="button"
                     onClick={() => setMode('signup')}
+                    aria-pressed={mode === 'signup'}
                     style={{
                       flex: 1,
                       padding: '7px 0',
@@ -544,20 +504,6 @@ export default function LoginPage() {
                       transition: 'color 0.2s ease',
                     }}
                   >
-                    {mode === 'signup' && (
-                      <motion.div
-                        layoutId="active-auth-tab"
-                        style={{
-                          position: 'absolute',
-                          inset: 0,
-                          borderRadius: 9,
-                          backgroundColor: 'hsl(var(--card))',
-                          boxShadow: 'var(--neu-shadow-raised-sm)',
-                          zIndex: -1,
-                        }}
-                        transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-                      />
-                    )}
                     Create Account
                   </button>
                 </div>
@@ -576,16 +522,8 @@ export default function LoginPage() {
 
                 {/* Email & Password Form */}
                 <form onSubmit={handleEmailSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                  <AnimatePresence initial={false}>
-                    {mode === 'signup' && (
-                      <motion.div
-                        key="name-field"
-                        initial={{ opacity: 0, height: 0, y: -10 }}
-                        animate={{ opacity: 1, height: 'auto', y: 0 }}
-                        exit={{ opacity: 0, height: 0, y: -10 }}
-                        transition={{ duration: 0.25, ease: 'easeInOut' }}
-                        style={{ display: 'flex', flexDirection: 'column', gap: 6, overflow: 'hidden' }}
-                      >
+                  {mode === 'signup' && (
+                    <div className="auth-name-field" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                         <label style={{ fontSize: 12, fontWeight: 600, color: 'hsl(var(--foreground))' }}>
                           Full Name
                         </label>
@@ -599,9 +537,9 @@ export default function LoginPage() {
                           required={mode === 'signup'}
                           style={getInputStyle('name')}
                         />
-                      </motion.div>
+                      </div>
                     )}
-                  </AnimatePresence>
+
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                     <label style={{ fontSize: 12, fontWeight: 600, color: 'hsl(var(--foreground))' }}>
@@ -690,6 +628,8 @@ export default function LoginPage() {
                     whileTap={{ scale: 0.98, y: 1 }}
                     type="submit"
                     disabled={isLoading}
+                    aria-busy={isLoading}
+                    className="wp-progress-action"
                     style={{
                       width: '100%',
                       height: 44,
@@ -716,7 +656,7 @@ export default function LoginPage() {
                       </>
                     ) : (
                       <>
-                        <span>{mode === 'signin' ? 'Sign In to Workspace' : 'Continue to Verification'}</span>
+                        <span>{mode === 'signin' ? 'Sign In to Workspace' : localDemoEnabled ? 'Create demo account' : 'Continue to Verification'}</span>
                         <ArrowRight size={15} />
                       </>
                     )}
@@ -729,12 +669,11 @@ export default function LoginPage() {
             {mode === 'verify-email' && (
               <motion.div
                 key="auth-verify"
-                custom={1}
                 variants={screenVariants}
                 initial="initial"
                 animate="animate"
                 exit="exit"
-                style={{ display: 'flex', flexDirection: 'column', gap: 18, transformStyle: 'preserve-3d' }}
+                style={{ display: 'flex', flexDirection: 'column', gap: 18 }}
               >
                 <div style={{ textAlign: 'center' }}>
                   <motion.div
@@ -814,6 +753,8 @@ export default function LoginPage() {
                     whileTap={{ scale: 0.98, y: 1 }}
                     type="submit"
                     disabled={isLoading}
+                    aria-busy={isLoading}
+                    className="wp-progress-action"
                     style={{
                       width: '100%',
                       height: 44,
@@ -852,6 +793,8 @@ export default function LoginPage() {
                     type="button"
                     onClick={handleResendOtp}
                     disabled={isLoading}
+                    aria-busy={isLoading}
+                    className="wp-progress-action"
                     style={{
                       background: 'none',
                       border: 'none',
@@ -891,12 +834,11 @@ export default function LoginPage() {
             {mode === 'forgot-password' && (
               <motion.div
                 key="auth-forgot"
-                custom={1}
                 variants={screenVariants}
                 initial="initial"
                 animate="animate"
                 exit="exit"
-                style={{ display: 'flex', flexDirection: 'column', gap: 18, transformStyle: 'preserve-3d' }}
+                style={{ display: 'flex', flexDirection: 'column', gap: 18 }}
               >
                 <div>
                   <motion.button
@@ -966,6 +908,8 @@ export default function LoginPage() {
                     whileTap={{ scale: 0.98, y: 1 }}
                     type="submit"
                     disabled={isLoading}
+                    aria-busy={isLoading}
+                    className="wp-progress-action"
                     style={{
                       width: '100%',
                       height: 44,
@@ -1004,12 +948,11 @@ export default function LoginPage() {
             {mode === 'reset-new-password' && (
               <motion.div
                 key="auth-reset-pass"
-                custom={1}
                 variants={screenVariants}
                 initial="initial"
                 animate="animate"
                 exit="exit"
-                style={{ display: 'flex', flexDirection: 'column', gap: 18, transformStyle: 'preserve-3d' }}
+                style={{ display: 'flex', flexDirection: 'column', gap: 18 }}
               >
                 <div>
                   <motion.button
@@ -1095,6 +1038,8 @@ export default function LoginPage() {
                     whileTap={{ scale: 0.98, y: 1 }}
                     type="submit"
                     disabled={isLoading}
+                    aria-busy={isLoading}
+                    className="wp-progress-action"
                     style={{
                       width: '100%',
                       height: 44,

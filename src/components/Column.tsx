@@ -200,28 +200,13 @@ export default function Column({ col, colIndex, dragState, setDragState, onOpenC
               {menuOpen && (
                 <motion.div
                   {...colMenuMotion}
-                  style={{
-                    ...colMenuMotion.style,
-                    position: 'absolute',
-                    top: '100%',
-                    right: 0,
-                    marginTop: 4,
-                    backgroundColor: 'hsl(var(--popover))',
-                    borderRadius: 'var(--radius)',
-                    boxShadow: 'var(--neu-shadow-floating)',
-                    padding: 6,
-                    zIndex: 70,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 4,
-                    minWidth: 150
-                  }}
+                  className="wp-menu"
+                  style={{...colMenuMotion.style,top:'calc(100% + 6px)',right:0,minWidth:166}}
                   onClick={e => e.stopPropagation()}
                 >
                   <motion.button
                     whileTap={{ scale: 0.97 }}
-                    className="sidebar-nav-item"
-                    style={{ width: '100%', fontSize: 12.5, whiteSpace: 'nowrap' }}
+                    className="wp-menu-item"
                     onClick={() => {
                       setMenuOpen(false);
                       onStartRename(col.id, col.name);
@@ -232,8 +217,7 @@ export default function Column({ col, colIndex, dragState, setDragState, onOpenC
                   </motion.button>
                   <motion.button
                     whileTap={{ scale: 0.97 }}
-                    className="sidebar-nav-item"
-                    style={{ width: '100%', fontSize: 12.5, color: 'hsl(var(--destructive))', whiteSpace: 'nowrap' }}
+                    className="wp-menu-item danger"
                     onClick={() => {
                       setMenuOpen(false);
                       showConfirm({

@@ -1,3 +1,4 @@
+import {createItem,saveAccount} from '../../lib/accounts';
 import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { useWorkStore, sortColumnsByWorkflow } from '../../store/useWorkStore';
@@ -11,6 +12,7 @@ import { useErrorShake } from '../ui/transitions';
 
 interface Props {
   /** Preselect a project (e.g. when opened from a project header). */
+  refresh:()=>Promise<void>;
   boardId?: string | null;
   onClose: () => void;
   onCreated?: (cardId: string, boardId: string) => void;
@@ -18,7 +20,7 @@ interface Props {
   onCreateRoadmap?: () => void;
 }
 
-export default function QuickTaskModal({ boardId, onClose, onCreated, onCreateProject, onCreateRoadmap }: Props) {
+export default function QuickTaskModal({ refresh,boardId, onClose, onCreated, onCreateProject, onCreateRoadmap }: Props) {
   const { user, boards } = useWorkspace();
   const addCard = useWorkStore(s => s.addCard);
   const updateCard = useWorkStore(s => s.updateCard);
@@ -31,7 +33,7 @@ export default function QuickTaskModal({ boardId, onClose, onCreated, onCreatePr
 
   const [title, setTitle] = useState('');
   const [projectId, setProjectId] = useState<string>(() =>
-    (boardId && projects.some(p => p.id === boardId) ? boardId : projects.find(p => p.type !== 'roadmap')?.id || projects[0]?.id) || ''
+    (boardId && projects.some(p => p.id === boardId) ? boardId : 'personal') || ''
   );
   const project = projects.find(p => p.id === projectId);
   const columns = useMemo(() => (project ? sortColumnsByWorkflow(project.columns) : []), [project]);
@@ -49,9 +51,19 @@ export default function QuickTaskModal({ boardId, onClose, onCreated, onCreatePr
   }, [onClose]);
 
   const me = project?.members?.find(m => isMe(m, user));
-  const canSubmit = Boolean(title.trim() && project && resolvedColumnId);
+  const [saving,setSaving]=useState(false);
+  const personal=projectId==='personal';
+  const canSubmit = Boolean(title.trim() && (personal || (project && resolvedColumnId))) && !saving;
 
-  const submit = () => {
+  const submit = async () => {
+    if(personal && canSubmit && user){
+      setSaving(true);
+      try{
+        await saveAccount(user,{...createItem(user,'task'),title:title.trim(),starts_at:dueDate},'add');
+        await refresh();showToast('Added to My Work','success');onClose();
+      }catch(e){showToast((e as Error).message,'error');setSaving(false);}
+      return;
+    }
     if (!title.trim() && project) { titleErr.showError(); return; }
     if (!canSubmit || !project) return;
     const card = addCard(resolvedColumnId, title.trim());
@@ -79,24 +91,6 @@ export default function QuickTaskModal({ boardId, onClose, onCreated, onCreatePr
           <button type="button" className="wp-icon-ghost" onClick={onClose} aria-label="Close"><X size={18} /></button>
         </div>
 
-        {projects.length === 0 ? (
-          <div className="modal-body">
-            <p className="wp-muted">Tasks live inside a project. Start a task board or a roadmap, then add tasks to it.</p>
-            <div className="wp-quick-create">
-              {onCreateProject && (
-                <button type="button" className="wp-btn wp-btn-primary" onClick={() => { onClose(); onCreateProject(); }}>
-                  <KanbanSquare size={16} /> Task board
-                </button>
-              )}
-              {onCreateRoadmap && (
-                <button type="button" className="wp-btn wp-btn-outline" onClick={() => { onClose(); onCreateRoadmap(); }}>
-                  <Milestone size={16} /> Roadmap
-                </button>
-              )}
-            </div>
-          </div>
-        ) : (
-          <>
             <div className="modal-body">
               <div ref={titleErr.wrapRef} className="t-input-wrap wp-field-err wp-quick-title-wrap">
                 <div ref={titleErr.inputRef} className="t-input">
@@ -118,35 +112,33 @@ export default function QuickTaskModal({ boardId, onClose, onCreated, onCreatePr
                   <Select
                     value={projectId}
                     onChange={v => { setProjectId(v); setColumnId(''); }}
-                    options={projects.map(p => ({ value: p.id, label: p.name, color: p.color }))}
+                    options={[{value:'personal',label:'Personal · My Work'},...projects.map(p => ({ value: p.id, label: p.name, color: p.color }))]}
                   />
                 </div>
-                <div className="form-group" style={{ margin: 0 }}>
+                {!personal && <div className="form-group" style={{ margin: 0 }}>
                   <label className="field-label">{project?.type === 'roadmap' ? 'Phase' : 'Column'}</label>
                   <Select
                     value={resolvedColumnId}
                     onChange={setColumnId}
                     options={columns.map(c => ({ value: c.id, label: c.name }))}
                   />
-                </div>
+                </div>}
                 <div className="form-group" style={{ margin: 0 }}>
                   <label className="field-label">Due date</label>
                   <DatePicker value={dueDate} onChange={setDueDate} placeholder="No due date" />
                 </div>
-                <label className="wp-check-row">
+                {!personal && <label className="wp-check-row">
                   <input type="checkbox" checked={assignMe && Boolean(me)} disabled={!me} onChange={e => setAssignMe(e.target.checked)} />
                   <span>Assign to me</span>
-                </label>
+                </label>}
               </div>
             </div>
             <div className="modal-footer">
               <button type="button" className="wp-btn wp-btn-ghost" onClick={onClose}>Cancel</button>
-              <button type="button" className="wp-btn wp-btn-primary" onClick={submit} disabled={!project || !resolvedColumnId} aria-disabled={!canSubmit}>
+              <button type="button" className="wp-btn wp-btn-primary" onClick={submit} disabled={!canSubmit} aria-disabled={!canSubmit}>
                 Add task
               </button>
             </div>
-          </>
-        )}
       </motion.div>
     </div>
   );

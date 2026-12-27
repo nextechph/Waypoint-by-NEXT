@@ -5,10 +5,10 @@ import { useNotifStore } from '../store/useNotifStore';
 import type { Board, Card, Member } from '../types';
 
 /** Top-level pages of the Waypoint shell. */
-export type AppPage = 'dashboard' | 'mywork' | 'projects' | 'timeline' | 'calendar' | 'inbox' | 'board' | 'roadmap';
+export type AppPage = 'chat' | 'meetings' | 'notes' | 'files' | 'dashboard' | 'mywork' | 'projects' | 'timeline' | 'calendar' | 'inbox' | 'board' | 'roadmap';
 export type ViewMode = 'board' | 'roadmap' | 'calendar';
 
-export const SHELL_PAGES: AppPage[] = ['dashboard', 'mywork', 'projects', 'timeline', 'calendar', 'inbox'];
+export const SHELL_PAGES: AppPage[] = ['chat', 'meetings', 'notes', 'files', 'dashboard', 'mywork', 'projects', 'timeline', 'calendar', 'inbox'];
 
 export interface CardMeta {
   card: Card;
@@ -58,17 +58,17 @@ export function isBoardOwner(board: Board | null | undefined, email?: string): b
 export function projectStats(board: Board): ProjectStats {
   let total = 0, done = 0, overdue = 0;
   let due: string | null = null, start: string | null = null, end: string | null = null;
-  const now = Date.now();
+  const now = new Date();
   (board.columns || []).forEach(col => (col.cards || []).forEach(card => {
     total++;
-    if (card.completed) done++;
+    if (card.completed || card.actualEndDate) done++;
     const s = card.startDate || card.dueDate;
     if (s && (!start || s < start)) start = s;
     const e = card.dueDate || card.startDate;
     if (e && (!end || e > end)) end = e;
-    if (!card.completed && card.dueDate) {
+    if (!card.completed && !card.actualEndDate && card.dueDate) {
       if (!due || card.dueDate > due) due = card.dueDate;
-      if (new Date(card.dueDate).getTime() < now) overdue++;
+      if (dayDiff(toDate(card.dueDate), now) < 0) overdue++;
     }
   }));
   return { total, done, progress: total ? Math.round((done / total) * 100) : 0, due, start, end, overdue };
@@ -106,14 +106,14 @@ export function useMyNotifications() {
   }, [raw, user?.email]);
 }
 
-const INBOX_SEEN_KEY = 'waypoint_inbox_seen_v1';
+const seenKey = () => 'waypoint_notifications_seen_' + useAuthStore.getState().user?.id;
 
 export function getInboxSeen(): number {
-  try { return Number(localStorage.getItem(INBOX_SEEN_KEY)) || 0; } catch { return 0; }
+  try { return Number(localStorage.getItem(seenKey())) || 0; } catch { return 0; }
 }
 
 export function markInboxSeen() {
-  try { localStorage.setItem(INBOX_SEEN_KEY, String(Date.now())); } catch {}
+  try { localStorage.setItem(seenKey(), String(Date.now())); } catch {}
 }
 
 /** "2026-10-22" or ISO → Date at local midnight-safe parse. */

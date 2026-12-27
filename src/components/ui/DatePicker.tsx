@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   Calendar as CalendarIcon, ChevronLeft, ChevronRight,
@@ -64,47 +65,48 @@ export default function DatePicker({
     }
   }, [value]);
 
-  // Dynamic alignment check to prevent popover cutoff on container edges
-  const [effectiveAlign, setEffectiveAlign] = useState<'left' | 'right'>(align);
-  const popMotion = dropdownMotion(effectiveAlign === 'right' ? 'top-right' : 'top-left');
+  const popup = useRef<HTMLDivElement>(null);
+  const popMotion = dropdownMotion(align === 'right' ? 'top-right' : 'top-left');
 
-  useEffect(() => {
-    setEffectiveAlign(align);
-  }, [align]);
-
-  useEffect(() => {
-    if (!isOpen || !containerRef.current) return;
-    const updateAlign = () => {
-      if (!containerRef.current) return;
-      const rect = containerRef.current.getBoundingClientRect();
-      const popoverWidth = 290;
-
-      // Check boundary against clipping containers or window
-      const clipParent = containerRef.current.closest('.modal-body') ||
-                         containerRef.current.closest('.card-modal-grid') ||
-                         containerRef.current.closest('.modal-content');
-      const maxRight = clipParent ? clipParent.getBoundingClientRect().right : window.innerWidth;
-      const minLeft = clipParent ? clipParent.getBoundingClientRect().left : 0;
-
-      if (align === 'left' && rect.left + popoverWidth > maxRight - 8) {
-        setEffectiveAlign('right');
-      } else if (align === 'right' && rect.right - popoverWidth < minLeft + 8) {
-        setEffectiveAlign('left');
-      } else {
-        setEffectiveAlign(align);
-      }
+  React.useLayoutEffect(() => {
+    const menu = popup.current;
+    const anchor = containerRef.current;
+    if (!isOpen || !menu || !anchor) return;
+    const place = () => {
+      const rect = anchor.getBoundingClientRect();
+      const x = align === 'left' ? rect.left : rect.right - menu.offsetWidth;
+      const below = rect.bottom + 6;
+      const above = rect.top - menu.offsetHeight - 6;
+      const y = below + menu.offsetHeight <= innerHeight - 12 || above < 12 ? below : above;
+      menu.style.left = Math.max(12, Math.min(x, innerWidth - menu.offsetWidth - 12)) + 'px';
+      menu.style.top = Math.max(12, Math.min(y, innerHeight - menu.offsetHeight - 12)) + 'px';
     };
-
-    updateAlign();
-    window.addEventListener('resize', updateAlign);
-    return () => window.removeEventListener('resize', updateAlign);
-  }, [isOpen, align]);
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopImmediatePropagation();
+      setSelectedDate(value ? parseDateValue(value) : null);
+      setIsOpen(false);
+      anchor.querySelector('button')?.focus();
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(menu);
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    window.addEventListener('keydown', escape, true);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
+      window.removeEventListener('keydown', escape, true);
+    };
+  }, [isOpen, align, value]);
 
   // Click outside to close (revert temporary selection if unapplied)
   useEffect(() => {
     if (!isOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
-      if (!containerRef.current?.contains(e.target as Node)) {
+      if (!popup.current?.contains(e.target as Node) && !containerRef.current?.contains(e.target as Node)) {
         if (value) {
           const d = parseDateValue(value);
           if (d) {
@@ -389,18 +391,19 @@ export default function DatePicker({
         ) : null}
       </motion.button>
 
-      {/* Dropdown Popover */}
-      <AnimatePresence>
+      {createPortal(<AnimatePresence>
         {isOpen && (
           <motion.div
+            ref={popup}
+            className="wp-date-popup"
             {...popMotion}
             style={{
               ...popMotion.style,
-              position: 'absolute',
-              top: '100%',
-              ...(effectiveAlign === 'right' ? { right: 0 } : { left: 0 }),
-              marginTop: 6,
-              zIndex: 120,
+              position: 'fixed',
+              zIndex: 100000,
+              maxHeight: 'calc(100dvh - 24px)',
+              overflowY: 'auto',
+              color: 'hsl(var(--foreground))',
               width: 290,
               maxWidth: 'calc(100vw - 24px)',
               boxSizing: 'border-box',
@@ -576,7 +579,7 @@ export default function DatePicker({
             </div>
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>, document.body)}
     </div>
   );
 }

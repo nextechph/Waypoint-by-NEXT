@@ -1,13 +1,12 @@
 import React, { useState, useRef } from 'react';
-import { X, Plus, Trash2, Upload, FileText, Loader2, CheckCircle2 } from '../ui/icons';
-import { motion, AnimatePresence } from 'framer-motion';
+import { X, Trash2, Upload } from '../ui/icons';
+import { motion } from 'framer-motion';
 import { useWorkStore } from '../../store/useWorkStore';
 import { useToastStore } from '../../store/useToastStore';
 import { useAuthStore } from '../../store/useAuthStore';
-import { BOARD_COLORS } from '../../types';
 import { useEscape } from '../../lib/useEscape';
 import { modalMotion } from '../../lib/motion';
-import { Shimmer, useErrorShake } from '../ui/transitions';
+import { useErrorShake } from '../ui/transitions';
 
 interface Props {
   onClose: (createdRoadmapId?: string) => void;
@@ -27,9 +26,9 @@ function guessType(rawLine: string): 'phase' | 'subtask' {
 function extractLines(raw: string): PhaseItem[] {
   return raw
     .split(/\r?\n/)
-    .filter(l => l.trim().length > 2)
+    .filter(l => l.trim().length > 0 && !/^[-*•]$/.test(l.trim()))
     .map(line => ({
-      name: line
+      name: line.trim()
         .replace(/^#{1,6}\s+/, '')
         .replace(/\*\*/g, '')
         .replace(/^[-*•]\s+/, '')
@@ -72,17 +71,19 @@ async function parseFile(file: File): Promise<PhaseItem[]> {
 // ── component ──────────────────────────────────────────────────────────────
 
 export default function CreateRoadmapModal({ onClose, initialName = '' }: Props) {
-  useEscape(() => onClose());
+
   const createRoadmap = useWorkStore(s => s.createRoadmap);
   const showToast     = useToastStore(s => s.showToast);
   const user          = useAuthStore(s => s.user);
 
   const [name, setName]                   = useState(initialName);
   const [description, setDescription]     = useState('');
-  const [selectedColor, setSelectedColor] = useState<string>('#6B7280');
-  const [phases, setPhases]               = useState<PhaseItem[]>([]);
-  const [newPhaseInput, setNewPhaseInput] = useState('');
-  const [newPhaseType, setNewPhaseType]   = useState<'phase' | 'subtask'>('phase');
+  const [outline, setOutline] = useState('');
+  const phases = extractLines(outline);
+  const phaseCount = phases.filter(item => item.type === 'phase').length;
+  const totalPhases = phaseCount + Number(phases[0]?.type === 'subtask');
+  const taskCount = phases.length - phaseCount;
+  const editor = useRef<HTMLTextAreaElement>(null);
   const [isSubmitting, setIsSubmitting]   = useState(false);
   const nameErr = useErrorShake();
 
@@ -91,28 +92,40 @@ export default function CreateRoadmapModal({ onClose, initialName = '' }: Props)
   const [importedFile, setImportedFile] = useState<string | null>(null);
   const [preview, setPreview]           = useState<PhaseItem[] | null>(null);
 
-  const handleAddPhase = () => {
-    if (!newPhaseInput.trim()) return;
-    setPhases(prev => [...prev, { name: newPhaseInput.trim(), type: newPhaseType }]);
-    setNewPhaseInput('');
-  };
+  useEscape(() => {
+    if (preview) handleCancelImport();
+    else if (!isSubmitting) onClose();
+  });
 
-  const handleRemovePhase = (i: number) =>
-    setPhases(prev => prev.filter((_, idx) => idx !== i));
+  function addDeliverable() {
+    const field = editor.current;
+    if (!field) return;
+    const start = field.selectionStart;
+    const pos = outline.lastIndexOf('\n', start - 1) + 1;
+    const line = outline.slice(pos).split('\n')[0];
+    const prefix = line.trim() ? '\n- ' : '- ';
+    const insertAt = pos + line.length;
+    setOutline(outline.slice(0, insertAt) + prefix + outline.slice(insertAt));
+    requestAnimationFrame(() => {
+      field.focus();
+      field.setSelectionRange(insertAt + prefix.length, insertAt + prefix.length);
+    });
+  }
 
   const handleCreate = async () => {
-    if (isSubmitting) return;
+    if (isSubmitting || isParsing || preview) return;
     if (!name.trim()) { nameErr.showError(); return; }
     setIsSubmitting(true);
     try {
       const newRoadmap = await createRoadmap(
-        name.trim(), selectedColor, user?.email, user?.name,
+        name.trim(), '#6B7280', user?.email, user?.name,
         description.trim(), phases,
       );
       showToast(`Project Roadmap "${name.trim()}" created`, 'success');
       onClose(newRoadmap.id);
     } catch (err) {
       console.error('[CreateRoadmapModal] error:', err);
+      showToast('Could not create the roadmap. Your outline is still here.', 'error');
       setIsSubmitting(false);
     }
   };
@@ -141,271 +154,94 @@ export default function CreateRoadmapModal({ onClose, initialName = '' }: Props)
 
   const handleConfirmImport = () => {
     if (!preview) return;
-    setPhases(prev => [...prev, ...preview]);
+    const imported = preview.map(item => (item.type === 'phase' ? '' : '- ') + item.name);
+    setOutline([outline.trimEnd(), ...imported].filter(Boolean).join('\n'));
     showToast(`Imported ${preview.length} item${preview.length !== 1 ? 's' : ''}`, 'success');
     setPreview(null);
   };
 
   const handleCancelImport = () => { setPreview(null); setImportedFile(null); };
 
-  const updatePreviewType = (i: number, t: 'phase' | 'subtask') =>
-    setPreview(prev => prev ? prev.map((p, idx) => idx === i ? { ...p, type: t } : p) : prev);
-
-  const removePreviewItem = (i: number) =>
-    setPreview(prev => {
-      if (!prev) return prev;
-      const next = prev.filter((_, idx) => idx !== i);
-      return next.length === 0 ? null : next;
-    });
-
-  const badge = (type: 'phase' | 'subtask'): React.CSSProperties => ({
-    fontSize: 9, fontWeight: 600, padding: '1px 5px', borderRadius: 4,
-    textTransform: 'uppercase', letterSpacing: '0.04em',
-    background: type === 'phase' ? 'hsl(var(--primary) / 0.15)' : 'hsl(262 80% 60% / 0.15)',
-    color: type === 'phase' ? 'hsl(var(--primary))' : 'hsl(262 80% 60%)',
-  });
-
+  const close = () => { if (!isSubmitting) onClose(); };
   return (
-    <div className="modal-overlay" onClick={() => onClose()}>
-      <motion.div
-        {...modalMotion}
-        className="modal"
-        style={{ maxWidth: 520 }}
-        onClick={e => e.stopPropagation()}
-      >
-        <div className="modal-header">
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 2 }}>
-              <h2 className="modal-title" style={{ margin: 0, fontSize: 16 }}>Create Project Roadmap</h2>
-              <span className="sidebar-beta-tag">BETA</span>
-            </div>
-            <p style={{ margin: 0, fontSize: 11.5, color: 'hsl(var(--muted-foreground))' }}>
-              Track project phases, scheduled deadlines, and actual progress
-            </p>
-          </div>
-          <motion.button whileTap={{ scale: 0.92 }} className="icon-btn" onClick={() => onClose()}>
-            <X size={15} />
-          </motion.button>
-        </div>
-
-        <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-
-          {/* Name */}
-          <div ref={nameErr.wrapRef} className="form-group t-input-wrap wp-field-err" style={{ marginBottom: 0 }}>
-            <label className="field-label">Roadmap / Project Name</label>
-            <div ref={nameErr.inputRef} className="t-input">
-              <input type="text" className="text-input"
-                placeholder="e.g. Brand Redesign, Product Launch, Event Schedule, Q3 Strategy"
-                maxLength={60} value={name}
-                onChange={e => { setName(e.target.value); nameErr.clear(); }}
-                onKeyDown={e => { if (e.key === 'Enter') handleCreate(); }}
-                autoFocus
-              />
-            </div>
-            <p className="t-error-msg">Give it a name first</p>
-          </div>
-
-          {/* Description */}
-          <div className="form-group" style={{ marginBottom: 0 }}>
-            <label className="field-label">Project Goal / Summary (Optional)</label>
-            <input type="text" className="text-input"
-              placeholder="e.g. Coordinate deliverables, key milestones, and timeline for the team"
-              maxLength={120} value={description}
-              onChange={e => setDescription(e.target.value)}
-            />
-          </div>
-
-          {/* Phases */}
-          <div className="form-group" style={{ marginBottom: 0 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-              <label className="field-label" style={{ margin: 0 }}>
-                Phases &amp; Deliverables ({phases.length})
-              </label>
-              <span style={{ fontSize: 10.5, color: 'hsl(var(--muted-foreground))' }}>
-                You can add or modify more anytime
-              </span>
-            </div>
-
-            {phases.length > 0 && (
-              <div style={{
-                maxHeight: 130, overflowY: 'auto', borderRadius: 8,
-                border: '1px solid hsl(var(--border) / 0.7)',
-                background: 'hsl(var(--card))', padding: 6,
-                display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 6,
-              }}>
-                {phases.map((phase, idx) => (
-                  <div key={idx} style={{
-                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                    padding: '4px 8px', borderRadius: 6,
-                    background: 'hsl(var(--secondary) / 0.6)', fontSize: 12,
-                  }}>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span style={{ fontSize: 10, fontWeight: 700, color: 'hsl(var(--muted-foreground))', width: 14 }}>
-                        {idx + 1}.
-                      </span>
-                      <span style={badge(phase.type)}>{phase.type}</span>
-                      <span style={{ fontWeight: 500 }}>{phase.name}</span>
-                    </span>
-                    <button type="button" className="icon-btn"
-                      style={{ width: 18, height: 18, padding: 0 }}
-                      onClick={() => handleRemovePhase(idx)} title="Remove">
-                      <Trash2 size={11} color="hsl(var(--destructive))" />
-                    </button>
-                  </div>
-                ))}
+    <div className="modal-overlay" onClick={preview ? handleCancelImport : close}>
+      <motion.div {...modalMotion} className="modal roadmap-setup" role="dialog" aria-modal="true"
+        aria-labelledby="setup-heading" onClick={e => e.stopPropagation()}>
+        <header>
+          <h2 id="setup-heading">{preview ? 'Review import' : 'Create roadmap'}</h2>
+          <button className="wp-icon-ghost" aria-label="Close" onClick={preview ? handleCancelImport : close}><X size={18} /></button>
+        </header>
+        {preview ? (
+          <div className="modal-body setup-review">
+            <p>{importedFile} · Select a label to change its type.</p>
+            {preview.map((item, i) => (
+              <div key={i}>
+                <button className="wp-btn wp-btn-ghost" onClick={() => setPreview(preview.map((p, j) =>
+                  j === i ? { ...p, type: p.type === 'phase' ? 'subtask' : 'phase' } : p))}>
+                  {item.type === 'phase' ? 'Phase' : 'Deliverable'}
+                </button>
+                <span>{item.name}</span>
+                <button aria-label={'Remove ' + item.name} className="wp-icon-ghost"
+                  onClick={() => preview.length === 1 ? handleCancelImport() : setPreview(preview.filter((_, j) => i !== j))}>
+                  <Trash2 size={15} />
+                </button>
               </div>
-            )}
-
-            {/* Manual add row */}
-            <div style={{ display: 'flex', gap: 6 }}>
-              <div style={{ display: 'flex', borderRadius: 6, overflow: 'hidden', border: '1px solid hsl(var(--border) / 0.7)', flexShrink: 0 }}>
-                {(['phase', 'subtask'] as const).map(t => (
-                  <button key={t} type="button" onClick={() => setNewPhaseType(t)} style={{
-                    height: 28, padding: '0 9px', fontSize: 10.5, fontWeight: 600,
-                    border: 'none', cursor: 'pointer', textTransform: 'capitalize',
-                    background: newPhaseType === t ? 'hsl(var(--primary))' : 'hsl(var(--secondary) / 0.5)',
-                    color: newPhaseType === t ? 'hsl(var(--primary-foreground))' : 'hsl(var(--muted-foreground))',
-                    transition: 'all 0.15s ease',
-                  }}>{t === 'subtask' ? 'item' : t}</button>
-                ))}
-              </div>
-              <input type="text" className="text-input"
-                style={{ fontSize: 11.5, padding: '4px 8px', height: 28 }}
-                placeholder={`Add a ${newPhaseType === 'subtask' ? 'deliverable' : 'phase'} (e.g. ${newPhaseType === 'phase' ? 'Phase 1: Planning' : 'Review proposal'})...`}
-                value={newPhaseInput}
-                onChange={e => setNewPhaseInput(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAddPhase(); } }}
-              />
-              <button type="button" className="btn btn-secondary"
-                style={{ height: 28, padding: '0 10px', fontSize: 11.5 }}
-                onClick={handleAddPhase}>
-                <Plus size={12} /> Add
-              </button>
-            </div>
-
-            {/* Import button */}
-            <div style={{ marginTop: 6 }}>
-              <input ref={fileInputRef} type="file"
-                accept=".pdf,.doc,.docx,.txt,.md"
-                style={{ display: 'none' }}
-                onChange={handleFileChange}
-              />
-              <button type="button" className="btn btn-secondary"
-                style={{
-                  width: '100%', height: 30, fontSize: 11.5, gap: 6,
-                  justifyContent: 'center',
-                  border: '1.5px dashed hsl(var(--border))',
-                  background: 'transparent',
-                }}
-                onClick={() => fileInputRef.current?.click()}
-                disabled={isParsing}
-              >
-                {isParsing
-                  ? <><Loader2 size={12} style={{ animation: 'spin 1s linear infinite' }} /> <Shimmer>Parsing file…</Shimmer></>
-                  : <><Upload size={12} /> Import phases from document (PDF, DOCX, TXT)</>
-                }
-              </button>
-            </div>
-
-            {/* Preview panel */}
-            <AnimatePresence>
-              {preview && (
-                <motion.div
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: 'auto' }}
-                  exit={{ opacity: 0, height: 0 }}
-                  transition={{ duration: 0.18 }}
-                  style={{ overflow: 'hidden', marginTop: 8 }}
-                >
-                  <div style={{
-                    borderRadius: 10,
-                    border: '1.5px solid hsl(var(--primary) / 0.35)',
-                    background: 'hsl(var(--primary) / 0.04)',
-                    overflow: 'hidden',
-                  }}>
-                    <div style={{
-                      display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                      padding: '6px 10px',
-                      borderBottom: '1px solid hsl(var(--border) / 0.5)',
-                      background: 'hsl(var(--primary) / 0.07)',
-                    }}>
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 700, color: 'hsl(var(--primary))' }}>
-                        <FileText size={12} />
-                        {importedFile} — {preview.length} item{preview.length !== 1 ? 's' : ''} detected
-                      </span>
-                      <span style={{ fontSize: 10, color: 'hsl(var(--muted-foreground))' }}>
-                        Adjust types, then confirm
-                      </span>
-                    </div>
-
-                    <div style={{ maxHeight: 150, overflowY: 'auto', padding: '6px 8px', display: 'flex', flexDirection: 'column', gap: 3 }}>
-                      {preview.map((item, idx) => (
-                        <div key={idx} style={{
-                          display: 'flex', alignItems: 'center', gap: 6,
-                          padding: '3px 6px', borderRadius: 6,
-                          background: 'hsl(var(--secondary) / 0.5)', fontSize: 11.5,
-                        }}>
-                          <span style={{ fontSize: 10, color: 'hsl(var(--muted-foreground))', width: 16, flexShrink: 0 }}>{idx + 1}.</span>
-                          <div style={{ display: 'flex', borderRadius: 4, overflow: 'hidden', border: '1px solid hsl(var(--border) / 0.6)', flexShrink: 0 }}>
-                            {(['phase', 'subtask'] as const).map(t => (
-                              <button key={t} type="button" onClick={() => updatePreviewType(idx, t)} style={{
-                                padding: '1px 6px', fontSize: 9, fontWeight: 600, border: 'none', cursor: 'pointer',
-                                background: item.type === t ? 'hsl(var(--primary))' : 'transparent',
-                                color: item.type === t ? 'hsl(var(--primary-foreground))' : 'hsl(var(--muted-foreground))',
-                              }}>{t}</button>
-                            ))}
-                          </div>
-                          <span style={{ flex: 1, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {item.name}
-                          </span>
-                          <button type="button" className="icon-btn"
-                            style={{ width: 16, height: 16, padding: 0, flexShrink: 0 }}
-                            onClick={() => removePreviewItem(idx)}>
-                            <Trash2 size={10} color="hsl(var(--destructive))" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-
-                    <div style={{ display: 'flex', gap: 6, padding: '6px 8px', borderTop: '1px solid hsl(var(--border) / 0.5)' }}>
-                      <button type="button" className="btn btn-primary"
-                        style={{ flex: 1, fontSize: 11.5, height: 28, gap: 5 }}
-                        onClick={handleConfirmImport}>
-                        <CheckCircle2 size={12} />
-                        Add {preview.length} item{preview.length !== 1 ? 's' : ''} to list
-                      </button>
-                      <button type="button" className="btn btn-secondary"
-                        style={{ fontSize: 11.5, height: 28 }}
-                        onClick={handleCancelImport}>
-                        Discard
-                      </button>
-                    </div>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
+            ))}
           </div>
-        </div>
-
-        <div className="modal-footer" style={{ marginTop: 8 }}>
-          <motion.button whileTap={{ scale: 0.95 }} className="btn btn-secondary" onClick={() => onClose()}>
-            Cancel
-          </motion.button>
-          <motion.button
-            whileTap={(name.trim() && !isSubmitting) ? { scale: 0.95 } : undefined}
-            className="btn btn-primary"
-            onClick={handleCreate}
-            disabled={isSubmitting}
-            aria-disabled={!name.trim() || isSubmitting}
-            style={{
-              opacity: (name.trim() && !isSubmitting) ? 1 : 0.5,
-              cursor: (name.trim() && !isSubmitting) ? 'pointer' : 'not-allowed',
-            }}
-          >
-            {isSubmitting && <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} />}
-            Create Roadmap
-          </motion.button>
-        </div>
+        ) : (
+          <div className="modal-body setup-body">
+            <div ref={nameErr.wrapRef} className="t-input-wrap wp-field-err">
+              <label htmlFor="roadmap-name">Project name</label>
+              <div ref={nameErr.inputRef} className="t-input">
+                <input id="roadmap-name" className="text-input" placeholder="Website launch" autoFocus
+                  value={name} maxLength={60} onChange={e => { setName(e.target.value); nameErr.clear(); }}
+                  onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) handleCreate(); }} />
+              </div>
+              <p className="t-error-msg">Enter a project name</p>
+            </div>
+            <details open={description ? true : undefined}>
+              <summary>Project goal (optional)</summary>
+              <input className="text-input" aria-label="Project goal" maxLength={120} value={description}
+                placeholder="What will this project achieve?" onChange={e => setDescription(e.target.value)} />
+            </details>
+            <div className="setup-row">
+              <label htmlFor="roadmap-outline">Outline <span>(optional)</span></label>
+              <input ref={fileInputRef} type="file" hidden accept=".pdf,.doc,.docx,.txt,.md,.csv" onChange={handleFileChange} />
+              <button className="wp-text-link" disabled={isParsing} onClick={() => fileInputRef.current?.click()}
+                title="PDF, DOCX, TXT, Markdown or CSV"><Upload size={15} />{isParsing ? 'Reading file…' : 'Import file'}</button>
+            </div>
+            <p id="outline-help">Type or paste one phase per line. Start a deliverable with a dash.</p>
+            <textarea ref={editor} className="text-input" id="roadmap-outline" aria-describedby="outline-help"
+              placeholder={'Planning\n- Confirm scope\n- Assign owners\nLaunch\n- Publish website'}
+              value={outline} onChange={e => setOutline(e.target.value)}
+              onKeyDown={e => {
+                if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                if (e.ctrlKey || e.metaKey) { e.preventDefault(); handleCreate(); return; }
+                const field = e.currentTarget;
+                if (e.shiftKey || field.selectionStart !== field.selectionEnd) return;
+                const before = outline.slice(0, field.selectionStart);
+                const line = before.slice(before.lastIndexOf('\n') + 1);
+                if (!/^\s*[-*•] /.test(line)) return;
+                e.preventDefault();
+                const empty = line.trim().length === 1;
+                field.setRangeText(empty ? '' : '\n- ', empty ? before.length - line.length : before.length, before.length, 'end');
+                setOutline(field.value);
+                if (field.selectionStart === field.value.length) field.scrollTop = field.scrollHeight;
+              }} />
+            <div className="setup-row">
+              <button className="wp-text-link" onClick={addDeliverable}>+ Deliverable</button>
+              <p>{phases.length ? `${totalPhases} phase${totalPhases === 1 ? '' : 's'} · ${taskCount} deliverable${taskCount === 1 ? '' : 's'}` : 'You can add phases later.'}</p>
+            </div>
+            {phases[0]?.type === 'subtask' && <p>Opening deliverables will go under Phase 1: Planning.</p>}
+          </div>
+        )}
+        <footer>
+          <button className="wp-btn wp-btn-ghost" disabled={isSubmitting} onClick={preview ? handleCancelImport : close}>Cancel</button>
+          <button className="wp-btn wp-btn-primary" disabled={isParsing || isSubmitting || (!preview && !name.trim())}
+            onClick={preview ? handleConfirmImport : handleCreate}>
+            {preview ? 'Add to outline' : isSubmitting ? 'Creating…' : 'Create roadmap'}
+          </button>
+        </footer>
       </motion.div>
     </div>
   );

@@ -1,3 +1,4 @@
+import { attachFiles } from '../lib/attachFiles';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   AlignLeft, Paperclip, MessageSquare, Calendar, Tag, Users,
@@ -108,7 +109,7 @@ function CardModalInner({ cardId, result, onClose }: InnerProps) {
   const toggleCardLabel = useWorkStore(s => s.toggleCardLabel);
   const toggleCardAssignee = useWorkStore(s => s.toggleCardAssignee);
   const toggleCardWorkedDay = useWorkStore(s => s.toggleCardWorkedDay);
-  const addAttachment = useWorkStore(s => s.addAttachment);
+
   const removeAttachment = useWorkStore(s => s.removeAttachment);
   const addComment = useWorkStore(s => s.addComment);
   const deleteComment = useWorkStore(s => s.deleteComment);
@@ -334,37 +335,8 @@ function CardModalInner({ cardId, result, onClose }: InnerProps) {
     });
   };
 
-  const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
-
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const rawFiles = [...(e.target.files ?? [])];
-    if (!rawFiles.length) return;
-
-    let addedCount = 0;
-    rawFiles.forEach(file => {
-      if (file.size > MAX_FILE_SIZE) {
-        showToast(`"${file.name}" exceeds the maximum allowed size of 5 MB`, 'error');
-        return;
-      }
-
-      const reader = new FileReader();
-      reader.onload = ev => {
-        addAttachment(cardId, {
-          id: uid(),
-          name: file.name,
-          size: file.size,
-          type: file.type || 'application/octet-stream',
-          dataUrl: (ev.target?.result as string) ?? '',
-          addedAt: new Date().toISOString(),
-        });
-      };
-      reader.readAsDataURL(file);
-      addedCount++;
-    });
-
-    if (addedCount > 0) {
-      showToast(`Added ${addedCount} guide / attachment(s)`, 'success');
-    }
+    attachFiles(cardId, e.target.files);
     e.target.value = '';
   };
 
@@ -701,6 +673,7 @@ function CardModalInner({ cardId, result, onClose }: InnerProps) {
   const renderMentionDropdown = () => (
     <motion.div
       {...mentionMenuMotion}
+      className="wp-menu"
       onMouseDown={e => {
         e.preventDefault();
         if (mentionBlurTimeoutRef.current) {
@@ -716,15 +689,8 @@ function CardModalInner({ cardId, result, onClose }: InnerProps) {
         width: 280,
         maxHeight: 200,
         overflowY: 'auto',
-        backgroundColor: 'hsl(var(--popover))',
-        borderRadius: 12,
-        boxShadow: 'var(--neu-shadow-floating)',
-        border: '1px solid hsl(var(--border) / 0.6)',
-        padding: 6,
+        maxWidth: '100%',
         zIndex: 100,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 2,
       }}
     >
       <div style={{ padding: '4px 8px', fontSize: 10.5, fontWeight: 700, textTransform: 'uppercase', color: 'hsl(var(--muted-foreground))', letterSpacing: '0.04em' }}>
@@ -736,21 +702,8 @@ function CardModalInner({ cardId, result, onClose }: InnerProps) {
           <button
             key={m.id}
             type="button"
-            className={`sidebar-nav-item ${isSelected ? 'active' : ''}`}
-            style={{
-              padding: '6px 8px',
-              fontSize: 12,
-              borderRadius: 8,
-              width: '100%',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              textAlign: 'left',
-              backgroundColor: isSelected ? 'hsl(var(--primary) / 0.12)' : 'transparent',
-              color: isSelected ? 'hsl(var(--primary))' : 'hsl(var(--foreground))',
-              border: 'none',
-              cursor: 'pointer',
-            }}
+            className="wp-menu-item"
+            data-active={isSelected}
             onMouseDown={e => {
               e.preventDefault();
               if (mentionBlurTimeoutRef.current) {
@@ -1035,7 +988,7 @@ function CardModalInner({ cardId, result, onClose }: InnerProps) {
               size="sm"
               value={isInbox ? 'inbox' : (column?.id || '')}
               options={[
-                ...(isInbox ? [{ value: 'inbox', label: 'Inbox', icon: <Inbox size={12} /> }] : []),
+                ...(isInbox ? [{ value: 'inbox', label: 'Backlog', icon: <Inbox size={12} /> }] : []),
                 ...board.columns.map(c => ({
                   value: c.id,
                   label: c.name,

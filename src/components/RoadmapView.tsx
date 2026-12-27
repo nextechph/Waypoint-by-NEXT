@@ -1,3 +1,7 @@
+import {useSlidingPill} from './ui/transitions';
+import {Choice} from './ui/Select';
+import ProjectGantt from './ProjectGantt';
+import { DeliveryList, RoadmapBrief, describeRoadmap, filters, type StatusFilter } from './RoadmapBrief';
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   ChevronLeft, ChevronRight,
@@ -19,6 +23,7 @@ import { Select, SelectOption } from './ui/Select';
 import { modalMotion, overlayMotion } from '../lib/motion';
 
 interface Props {
+  filterMemberId?: string | null;
   board: Board;
   onOpenCard: (cardId: string) => void;
   isObserver?: boolean;
@@ -26,7 +31,6 @@ interface Props {
 
 type TimeScale = 'days' | 'weeks' | 'months';
 type GroupByMode = 'sprint' | 'column' | 'assignee' | 'label';
-type StatusFilter = 'all' | 'active' | 'completed' | 'overdue';
 
 export function formatShortDate(d: Date | string | null | undefined): string {
   if (!d) return '—';
@@ -257,7 +261,7 @@ export function getCardWorkStatus(card: CardType, actualStartDate: Date, today: 
   };
 }
 
-export default function RoadmapView({ board, onOpenCard, isObserver }: Props) {
+export default function RoadmapView({ filterMemberId, board, onOpenCard, isObserver }: Props) {
   const addColumn = useWorkStore(s => s.addColumn);
   const renameColumn = useWorkStore(s => s.renameColumn);
   const deleteColumn = useWorkStore(s => s.deleteColumn);
@@ -279,6 +283,7 @@ export default function RoadmapView({ board, onOpenCard, isObserver }: Props) {
   const [groupBy, setGroupBy] = useState<GroupByMode>('column');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const statusGlide=useSlidingPill<HTMLDivElement>(statusFilter,'[aria-pressed="true"]');
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [showUnscheduled, setShowUnscheduled] = useState(false);
   const [mobileTab, setMobileTab] = useState<'deliverables' | 'timeline'>('deliverables');
@@ -300,13 +305,8 @@ export default function RoadmapView({ board, onOpenCard, isObserver }: Props) {
     { value: 'label', label: 'Group: Categories' },
   ], []);
 
-  // Status Filter options
-  const statusFilterOptions: SelectOption<StatusFilter>[] = useMemo(() => [
-    { value: 'all', label: 'All Status', icon: <span style={{ width: 8, height: 8, borderRadius: '50%', background: 'hsl(var(--muted-foreground))', display: 'inline-block', flexShrink: 0 }} /> },
-    { value: 'active', label: 'Active Only', icon: <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#3b82f6', display: 'inline-block', flexShrink: 0 }} /> },
-    { value: 'completed', label: 'Completed', icon: <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#10b981', display: 'inline-block', flexShrink: 0 }} /> },
-    { value: 'overdue', label: 'Overdue', icon: <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#ef4444', display: 'inline-block', flexShrink: 0 }} /> },
-  ], []);
+  const [page, setPage] = useState<'List' | 'Gantt' | 'Timeline' | 'Reports'>('List');
+  const pagePill=useSlidingPill<HTMLDivElement>(page,'[aria-pressed="true"]');
 
   // Modals / Dialogs
   const [showSprintModal, setShowSprintModal] = useState(false);
@@ -395,7 +395,7 @@ export default function RoadmapView({ board, onOpenCard, isObserver }: Props) {
       ro.disconnect();
       window.removeEventListener('resize', updateScrollbar);
     };
-  }, [board, scale, zoomLevel]);
+  }, [board, scale, zoomLevel, page]);
 
   // Sync scrolling between left task list and right timeline canvas
   const handleTaskListScroll = (e: React.UIEvent<HTMLDivElement>) => {
@@ -446,12 +446,14 @@ export default function RoadmapView({ board, onOpenCard, isObserver }: Props) {
     }
   }, [currentDate, scale, zoomLevel, scrollbarWidth]);
 
-  // Today marker calculation
-  const today = useMemo(() => {
-    const d = new Date();
-    d.setHours(0, 0, 0, 0);
-    return d;
-  }, []);
+  const [today, setToday] = useState(() => new Date(new Date().setHours(0, 0, 0, 0)));
+  useEffect(() => {
+    const midnight = new Date(today);
+    midnight.setDate(midnight.getDate() + 1);
+    const timer = window.setTimeout(() => setToday(new Date(new Date().setHours(0, 0, 0, 0))),
+      Math.max(0, midnight.getTime() - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [today]);
 
   // Compute view date range (with past history buffer for left-scrolling)
   const { startDate: viewStart, endDate: viewEnd, intervals } = useMemo(() => {
@@ -679,30 +681,15 @@ export default function RoadmapView({ board, onOpenCard, isObserver }: Props) {
     });
 
     return list;
-  }, [board]);
+  }, [board, today]);
 
-  // Filter tasks based on Search query & Status Filter
-  const filteredTasks = useMemo(() => {
-    return allTasks.filter(item => {
-      // Search
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchTitle = item.card.title.toLowerCase().includes(q);
-        const matchCol = item.columnName.toLowerCase().includes(q);
-        const matchSprint = item.sprint?.name.toLowerCase().includes(q);
-        if (!matchTitle && !matchCol && !matchSprint) return false;
-      }
-
-      // Status
-      if (statusFilter === 'active' && (item.card.completed || item.card.actualEndDate)) return false;
-      if (statusFilter === 'completed' && (!item.card.completed && !item.card.actualEndDate)) return false;
-      if (statusFilter === 'overdue') {
-        if (item.card.completed || item.card.actualEndDate || item.varianceDays < 0 || item.targetEndDate >= today) return false;
-      }
-
-      return true;
-    });
-  }, [allTasks, searchQuery, statusFilter, today]);
+  const rows = useMemo(() => describeRoadmap(allTasks, board, today), [allTasks, board, today]);
+  const matches = useMemo(() => rows.filter(t => (!filterMemberId || t.card.assignees?.includes(filterMemberId)) &&
+    t.search.includes(searchQuery.trim().toLowerCase())), [rows, searchQuery, filterMemberId]);
+  const buckets = useMemo(() => (Object.keys(filters) as StatusFilter[]).map(key => ({
+    key, items: key === 'all' ? matches : matches.filter(t => key === 'active' ? !t.done : t.bucket === key)
+  })), [matches]);
+  const filteredTasks = buckets.find(bucket => bucket.key === statusFilter)!.items;
 
   // Include all existing tasks on the Gantt timeline
   const { scheduledTasks, unscheduledTasks } = useMemo<{
@@ -789,7 +776,7 @@ export default function RoadmapView({ board, onOpenCard, isObserver }: Props) {
             id: 'completed-sprint',
             title: 'Completed Phases & Deliverables',
             subtitle: 'Completed project milestones, closeouts, and accepted handovers',
-            color: '#10b981',
+            color: '#419e8a',
             badge: 'COMPLETED',
             tasks: completedTasks,
           });
@@ -902,10 +889,7 @@ export default function RoadmapView({ board, onOpenCard, isObserver }: Props) {
   }, [groupBy, board, scheduledTasks]);
 
   // Overall Roadmap Metrics
-  const totalCount = allTasks.length;
-  const completedCount = allTasks.filter(t => t.card.completed || !!t.card.actualEndDate).length;
-  const overdueCount = allTasks.filter(t => !t.card.completed && !t.card.actualEndDate && t.targetEndDate < today && t.varianceDays >= 0).length;
-  const milestonesCount = allTasks.filter(t => t.card.isMilestone).length;
+  const totalCount = filteredTasks.length;
   const activeSprint = board.sprints?.find(s => s.status === 'active');
   const activeSprintTasks = activeSprint ? allTasks.filter(t => t.card.sprintId === activeSprint.id) : [];
   const activeSprintCompleted = activeSprintTasks.filter(t => t.card.completed).length;
@@ -916,12 +900,7 @@ export default function RoadmapView({ board, onOpenCard, isObserver }: Props) {
   };
 
   // Jump to Today
-  const handleJumpToday = () => {
-    setCurrentDate(new Date());
-    if (timelineContainerRef.current) {
-      timelineContainerRef.current.scrollTo({ left: todayColumnLeftPx, behavior: 'smooth' });
-    }
-  };
+  const handleJumpToday = () => setCurrentDate(new Date());
 
   // Escape key listener for roadmap modals
   useEffect(() => {
@@ -945,7 +924,7 @@ export default function RoadmapView({ board, onOpenCard, isObserver }: Props) {
     } else if (scale === 'weeks') {
       next.setDate(next.getDate() + (delta * 28));
     } else {
-      next.setMonth(next.getMonth() + (delta * 3));
+      next.setMonth(next.getMonth() + (delta * 3), 1);
     }
     setCurrentDate(next);
   };
@@ -1291,119 +1270,79 @@ export default function RoadmapView({ board, onOpenCard, isObserver }: Props) {
   const isTodayInView = todayProgress >= 0 && todayProgress <= 1;
   const todayXPos = todayProgress * totalTimelineWidth;
 
-  // Exact start X position of the Today column to ensure it is never cut off
-  const todayColumnLeftPx = useMemo(() => {
-    if (scale === 'days') {
-      const idx = intervals.findIndex(d =>
-        d.getFullYear() === today.getFullYear() &&
-        d.getMonth() === today.getMonth() &&
-        d.getDate() === today.getDate()
-      );
-      return idx >= 0 ? idx * intervalWidthPx : Math.max(0, todayXPos - intervalWidthPx / 2);
-    } else if (scale === 'weeks') {
-      const idx = intervals.findIndex(d => {
-        const nextWeek = new Date(d);
-        nextWeek.setDate(nextWeek.getDate() + 7);
-        return today >= d && today < nextWeek;
-      });
-      return idx >= 0 ? idx * intervalWidthPx : Math.max(0, todayXPos - intervalWidthPx / 2);
-    } else {
-      const idx = intervals.findIndex(d =>
-        d.getFullYear() === today.getFullYear() &&
-        d.getMonth() === today.getMonth()
-      );
-      return idx >= 0 ? idx * intervalWidthPx : Math.max(0, todayXPos - intervalWidthPx / 2);
-    }
-  }, [scale, intervals, today, intervalWidthPx, todayXPos]);
-
-  // Auto-scroll timeline on mount and scale change to position Today's column at the leftmost visible edge cleanly
+  // Keep the selected date visible when paging, even if today is still in the buffer.
   useEffect(() => {
-    const el = timelineContainerRef.current;
-    if (!el) return;
-    el.scrollLeft = todayColumnLeftPx;
-    if (timelineHeaderRef.current) {
-      timelineHeaderRef.current.scrollLeft = todayColumnLeftPx;
-    }
-  }, [board.id, scale, zoomLevel, todayColumnLeftPx]);
+    const index = intervals.findIndex((_, i) => !intervals[i + 1] || intervals[i + 1] > currentDate);
+    const left = Math.max(0, index) * intervalWidthPx;
+    if (timelineContainerRef.current) timelineContainerRef.current.scrollLeft = left;
+    if (timelineHeaderRef.current) timelineHeaderRef.current.scrollLeft = left;
+  }, [board.id, intervals, intervalWidthPx, currentDate, page, mobileTab]);
 
   // Plain-English status helper
   const getStatusPill = (t: TaskWithSchedule) => {
     // 1. Completed tasks
     if (t.card.completed) {
       if (t.varianceDays < 0) {
-        return { label: `Done (${Math.abs(t.varianceDays)}d early)`, color: '#10b981', bg: 'rgba(16,185,129,0.15)' };
+        return { label: `Done (${Math.abs(t.varianceDays)}d early)`, color: '#419e8a', bg: 'rgba(65,158,138,0.15)' };
       }
       if (t.varianceDays > 0) {
-        return { label: `Done (${t.varianceDays}d late)`, color: '#f59e0b', bg: 'rgba(245,158,11,0.15)' };
+        return { label: `Done (${t.varianceDays}d late)`, color: '#bc8841', bg: 'rgba(188,136,65,0.15)' };
       }
       if (t.startVarianceDays < 0) {
-        return { label: `Done (started ${Math.abs(t.startVarianceDays)}d early)`, color: '#10b981', bg: 'rgba(16,185,129,0.15)' };
+        return { label: `Done (started ${Math.abs(t.startVarianceDays)}d early)`, color: '#419e8a', bg: 'rgba(65,158,138,0.15)' };
       }
-      return { label: 'Done', color: '#10b981', bg: 'rgba(16,185,129,0.12)' };
+      return { label: 'Done', color: '#419e8a', bg: 'rgba(65,158,138,0.12)' };
     }
 
     // 2. Tasks with an explicit actual end date specified (finished early/late)
     if (t.card.actualEndDate) {
       if (t.varianceDays < 0) {
-        return { label: `${Math.abs(t.varianceDays)}d early`, color: '#10b981', bg: 'rgba(16,185,129,0.15)' };
+        return { label: `${Math.abs(t.varianceDays)}d early`, color: '#419e8a', bg: 'rgba(65,158,138,0.15)' };
       }
       if (t.varianceDays > 0) {
-        return { label: `${t.varianceDays}d late`, color: '#ef4444', bg: 'rgba(239,68,68,0.12)' };
+        return { label: `${t.varianceDays}d late`, color: '#d46172', bg: 'rgba(212,97,114,0.12)' };
       }
-      return { label: 'On target', color: '#10b981', bg: 'rgba(16,185,129,0.12)' };
+      return { label: 'On target', color: '#419e8a', bg: 'rgba(65,158,138,0.12)' };
     }
 
     // 3. In-progress tasks ahead of scheduled deadline
     if (t.varianceDays < 0) {
-      return { label: `${Math.abs(t.varianceDays)}d ahead`, color: '#10b981', bg: 'rgba(16,185,129,0.12)' };
+      return { label: `${Math.abs(t.varianceDays)}d ahead`, color: '#419e8a', bg: 'rgba(65,158,138,0.12)' };
     }
 
     // 4. Overdue tasks (scheduled deadline passed without completion/actual end date)
     if (t.targetEndDate < today) {
       const daysOverdue = Math.max(1, t.varianceDays > 0 ? t.varianceDays : Math.round((today.getTime() - t.targetEndDate.getTime()) / 86400000));
-      return { label: `${daysOverdue}d overdue`, color: '#ef4444', bg: 'rgba(239,68,68,0.12)' };
+      return { label: `${daysOverdue}d overdue`, color: '#d46172', bg: 'rgba(212,97,114,0.12)' };
     }
 
     // 5. Tasks projected behind schedule
     if (t.varianceDays > 0) {
-      return { label: `${t.varianceDays}d behind`, color: '#f59e0b', bg: 'rgba(245,158,11,0.12)' };
+      return { label: `${t.varianceDays}d behind`, color: '#bc8841', bg: 'rgba(188,136,65,0.12)' };
     }
 
     // 6. Early start
     if (t.startVarianceDays < 0) {
-      return { label: `Started ${Math.abs(t.startVarianceDays)}d early`, color: '#10b981', bg: 'rgba(16,185,129,0.15)' };
+      return { label: `Started ${Math.abs(t.startVarianceDays)}d early`, color: '#419e8a', bg: 'rgba(65,158,138,0.15)' };
     }
 
     return { label: 'On track', color: '#3b82f6', bg: 'rgba(59,130,246,0.12)' };
   };
 
-  const behindCount = allTasks.filter(t => !t.card.completed && !t.card.actualEndDate && t.varianceDays > 0).length;
-
   return (
     <div className={`roadmap-view-container roadmap-mobile-mode-${mobileTab}`}>
-
-      {/* ── Top Summary Cards ── */}
-      <div style={{
-        display: 'flex',
-        gap: 8,
-        padding: '0 4px',
-        flexWrap: 'wrap',
-        alignItems: 'stretch',
-      }}>
-        {[
-          { value: totalCount, label: board.type === 'roadmap' ? 'Deliverables' : 'Total tasks', color: 'hsl(var(--foreground))' },
-          { value: completedCount, label: 'Completed', color: 'hsl(var(--foreground))' },
-          { value: overdueCount, label: 'Overdue', color: overdueCount > 0 ? 'hsl(var(--destructive))' : 'hsl(var(--foreground))' },
-          { value: totalCount > 0 ? `${Math.max(0, Math.round(((totalCount - overdueCount - behindCount) / totalCount) * 100))}%` : '100%', label: 'On Schedule', color: '#10b981' },
-        ].map(card => (
-          <div key={card.label} className="wp-stat">
-            <span className="wp-stat-value" style={{ color: card.color }}>{card.value}</span>
-            <span className="wp-eyebrow">{card.label}</span>
-          </div>
-        ))}
-
-        {/* Spacer + Action Buttons */}
-        <div style={{ flex: '1 1 auto', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 7, flexWrap: 'wrap', paddingTop: 2 }}>
+      <div className="rm-bar">
+        <div ref={pagePill.barRef} className="rm-switch wp-glide" role="group" aria-label="Roadmap view">{pagePill.pill}
+          {(['List', 'Gantt', 'Reports'] as const).map(label =>
+            <button key={label} aria-pressed={page === label || (page === 'Timeline' && label === 'Gantt')} onClick={() => setPage(label)}>{label}</button>
+          )}
+        </div>
+        {(page === 'Gantt' || page === 'Timeline') && (
+          <button className="btn btn-secondary" onClick={() => setPage(page === 'Gantt' ? 'Timeline' : 'Gantt')}>
+            {page === 'Gantt' ? 'Compare dates' : 'Simple Gantt'}
+          </button>
+        )}
+        {page !== 'Reports' && <div className="rm-bar" style={{ marginLeft: 'auto' }}>
           {activeSprint && (
             <div style={{
               display: 'flex', alignItems: 'center', gap: 8,
@@ -1469,15 +1408,26 @@ export default function RoadmapView({ board, onOpenCard, isObserver }: Props) {
             style={{ fontSize: 11.5, height: 28, padding: '0 10px' }}
           >How It Works</motion.button>
 
-          <motion.button whileTap={{ scale: 0.95 }} type="button"
-            className="btn btn-secondary"
-            onClick={handleExportCSV}
-            title="Export Gantt chart as CSV for Excel"
-            style={{ fontSize: 11.5, height: 28, padding: '0 10px' }}
-          >Export CSV</motion.button>
-        </div>
+        </div>}
       </div>
 
+      {page === 'Reports' ? <RoadmapBrief rows={rows} board={board} today={today} exportCSV={handleExportCSV} /> : <>
+      <div className="rm-bar">
+        <Choice className="ux-project-select" aria-label="Filter deliverables" value={statusFilter} onChange={choice=>setStatusFilter(choice as StatusFilter)}>
+          {buckets.map(({key,items})=><option key={key} value={key}>{filters[key]} ({items.length})</option>)}
+        </Choice>
+        <div ref={statusGlide.barRef} className="rm-filters wp-glide" role="group" aria-label="Filter deliverables">{statusGlide.pill}
+          {buckets.map(({key,items}) =>
+            <button key={key} aria-pressed={statusFilter === key} onClick={() => setStatusFilter(key)}>
+              {filters[key]} <b>{items.length}</b>
+            </button>
+          )}
+        </div>
+        <input className="rm-search" type="search" aria-label="Search roadmap" placeholder="Search roadmap"
+          value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
+      </div>
+      {page === 'List' ? <DeliveryList rows={filteredTasks} board={board} onOpen={onOpenCard} /> :
+        page === 'Gantt' ? <ProjectGantt key={board.id} rows={filteredTasks} today={today} onOpen={onOpenCard} observer={isObserver} /> : <>
       {/* Mobile Segmented View Switcher */}
       <div className="roadmap-mobile-view-tabs" role="tablist" aria-label="Roadmap View Options">
         <button type="button" role="tab" aria-selected={mobileTab === 'deliverables'}
@@ -1501,23 +1451,6 @@ export default function RoadmapView({ board, onOpenCard, isObserver }: Props) {
         flexWrap: 'wrap',
         borderBottom: '1px solid hsl(var(--border) / 0.5)',
       }}>
-        {/* Search */}
-        <div className="roadmap-search-box" style={{ flex: '1 1 160px', minWidth: 120 }}>
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="hsl(var(--muted-foreground))" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <input
-            type="text"
-            placeholder="Search tasks..."
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-            className="roadmap-search-input"
-          />
-          {searchQuery && (
-            <button onClick={() => setSearchQuery('')} className="roadmap-search-clear">
-              <X size={12} />
-            </button>
-          )}
-        </div>
-
         {/* Scale Switcher */}
         <div className="roadmap-scale-group" style={{ flexShrink: 0 }}>
           <button type="button" className={`scale-btn ${scale === 'days' ? 'active' : ''}`} onClick={() => { setScale('days'); setZoomLevel(1); }}>Days</button>
@@ -1581,15 +1514,6 @@ export default function RoadmapView({ board, onOpenCard, isObserver }: Props) {
           style={{ minWidth: 145, flex: '0 0 auto' }}
         />
 
-        {/* Status Filter */}
-        <Select<StatusFilter>
-          value={statusFilter}
-          options={statusFilterOptions}
-          onChange={setStatusFilter}
-          size="sm"
-          style={{ minWidth: 120, flex: '0 0 auto' }}
-        />
-
         {/* Timeline Legend */}
         <div style={{
           display: 'flex', alignItems: 'center', gap: 8,
@@ -1597,8 +1521,8 @@ export default function RoadmapView({ board, onOpenCard, isObserver }: Props) {
           marginLeft: 'auto', flexWrap: 'wrap'
         }}>
           <span style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
-            <span style={{ width: 8, height: 5, borderRadius: 2, background: '#10b981', display: 'inline-block' }} />
-            <span style={{ fontWeight: 800, color: '#10b981', fontSize: 9 }}>[S]</span>
+            <span style={{ width: 8, height: 5, borderRadius: 2, background: '#419e8a', display: 'inline-block' }} />
+            <span style={{ fontWeight: 800, color: '#419e8a', fontSize: 9 }}>[S]</span>
             Schedule
           </span>
           <span style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
@@ -1623,7 +1547,7 @@ export default function RoadmapView({ board, onOpenCard, isObserver }: Props) {
         {/* Left Side: Tasks Table */}
         <div className="roadmap-tasks-pane" style={{ width: tasksPaneWidth }}>
           <div className="roadmap-pane-header">
-            <div className="roadmap-col-header-cell task-col">Deliverables &amp; Milestones</div>
+            <div className="roadmap-col-header-cell task-col">Deliverable</div>
             <div className="roadmap-col-header-cell sched-col" title="Baseline planned schedule (Start to Due Date)">
               <span className="roadmap-header-tag sched">S</span>
               <span>Schedule</span>
@@ -1892,7 +1816,7 @@ export default function RoadmapView({ board, onOpenCard, isObserver }: Props) {
                                         className="roadmap-row-progress-fill"
                                         style={{
                                           width: `${progressPct}%`,
-                                          background: t.card.completed ? '#10b981' : 'hsl(var(--primary))'
+                                          background: t.card.completed ? '#419e8a' : 'hsl(var(--primary))'
                                         }}
                                       />
                                     </div>
@@ -2231,8 +2155,8 @@ export default function RoadmapView({ board, onOpenCard, isObserver }: Props) {
                                         width: `${Math.min(100, Math.max(0, ((targetLeftPct - actualLeftPct) / actualTotalWidthPct) * 100))}%`,
                                         top: 0,
                                         bottom: 0,
-                                        background: 'rgba(16,185,129,0.25)',
-                                        borderRight: '1.5px dashed #10b981',
+                                        background: 'rgba(65,158,138,0.25)',
+                                        borderRight: '1.5px dashed #419e8a',
                                         borderRadius: '4px 0 0 4px',
                                         display: 'flex',
                                         alignItems: 'center',
@@ -2346,6 +2270,8 @@ export default function RoadmapView({ board, onOpenCard, isObserver }: Props) {
       </div>
 
 
+      </>}
+      </>}
       {/* ── Roadmap Modals (Side-by-Side & Centered) ── */}
       <AnimatePresence>
         {(showSprintModal || showQuickAddModal) && (
@@ -2364,7 +2290,7 @@ export default function RoadmapView({ board, onOpenCard, isObserver }: Props) {
                   key="sprint-modal"
                   {...modalMotion}
                   className="roadmap-modal-card"
-                  style={{ width: 440, maxWidth: '100%' }}
+                  style={{ width: 520, maxWidth: '100%' }}
                 >
                   <div className="roadmap-modal-header">
                     <div>
@@ -2471,7 +2397,7 @@ export default function RoadmapView({ board, onOpenCard, isObserver }: Props) {
                   key="task-modal"
                   {...modalMotion}
                   className="roadmap-modal-card"
-                  style={{ width: 460, maxWidth: '100%' }}
+                  style={{ width: 520, maxWidth: '100%' }}
                 >
                   <div className="roadmap-modal-header">
                     <div>
@@ -2666,7 +2592,7 @@ export default function RoadmapView({ board, onOpenCard, isObserver }: Props) {
                       <span>Planned Schedule [S] vs. Actual Progress [A]</span>
                     </div>
                     <div style={{ fontSize: 12, color: 'hsl(var(--muted-foreground))', lineHeight: 1.45 }}>
-                      <span style={{ color: '#10b981', fontWeight: 600 }}>[S] Schedule</span>: The baseline target start and deadline dates committed for the work.<br />
+                      <span style={{ color: '#419e8a', fontWeight: 600 }}>[S] Schedule</span>: The baseline target start and deadline dates committed for the work.<br />
                       <span style={{ color: '#f97316', fontWeight: 600 }}>[A] Actual</span>: The real working timeframe. As milestones and tasks are worked on, Waypoint logs actual progress against your baseline.
                     </div>
                   </div>

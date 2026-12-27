@@ -67,38 +67,31 @@ export function dropdownMotion(origin: DropdownOrigin = 'top-left') {
   };
 }
 
-/* ── Panel reveal (07-panel-reveal) ────────────────────────────
-   Slides in with a cross-blur of --panel-blur (2px): open 400ms,
-   close 350ms. The task sheet enters from the side, so the travel
-   runs on X. */
+// Keep large surfaces sharp during movement, especially over live video.
 export function panelMotion(axis: 'x' | 'y' = 'y', distance = 100) {
   const at = (v: number) => (axis === 'x' ? { x: v } : { y: v });
+  const offset = Math.sign(distance) * Math.min(24, Math.abs(distance));
   return {
-    initial: { opacity: 0, ...at(distance), filter: 'blur(2px)' },
-    animate: { opacity: 1, ...at(0), filter: 'blur(0px)', transition: tween(400), transitionEnd: { filter: 'none' } },
-    exit: { opacity: 0, ...at(distance), filter: 'blur(2px)', transition: tween(350) },
+    initial: { opacity: 0, ...at(offset) },
+    animate: { opacity: 1, ...at(0), transition: tween(260) },
+    exit: { opacity: 0, ...at(offset / 2), transition: tween(140) },
   };
 }
 
-/* ── Toast open / close (22-toast) ─────────────────────────────
-   Rises --toast-distance (16px) from scale 0.97 with a 2px cross-blur;
-   slower in (350ms) than out (250ms). */
 export const toastMotion = {
-  initial: { opacity: 0, y: 16, scale: 0.97, filter: 'blur(2px)' },
-  animate: { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)', transition: tween(350), transitionEnd: { filter: 'none' } },
-  exit: { opacity: 0, y: 16, scale: 0.97, filter: 'blur(2px)', transition: tween(250) },
+  initial: { opacity: 0, y: 10, scale: 0.985 },
+  animate: { opacity: 1, y: 0, scale: 1, transition: tween(220) },
+  exit: { opacity: 0, y: 5, transition: tween(130) },
 };
 
-/* ── Page side-by-side (08-page-side-by-side) ──────────────────
-   Pages slide --page-slide-distance (8px) with a --page-blur (3px)
-   cross-blur over 250ms. `custom` is the direction: 1 when moving to
-   a later destination, -1 when moving back, so the outgoing page
-   leaves on the side the new one arrives from. */
+// The router waits for exit, so keep the outgoing phase short.
 export const pageVariants: Variants = {
-  initial: (dir: number) => ({ opacity: 0, x: 8 * (dir || 1), filter: 'blur(3px)' }),
-  animate: { opacity: 1, x: 0, filter: 'blur(0px)', transition: tween(250), transitionEnd: { filter: 'none' } },
-  exit: (dir: number) => ({ opacity: 0, x: -8 * (dir || 1), filter: 'blur(3px)', transition: tween(250) }),
+  initial: (dir: number) => ({ opacity: 0, x: 7 * (dir || 1) }),
+  animate: { opacity: 1, x: 0, transition: tween(210) },
+  exit: { opacity: 0, transition: tween(80) },
 };
+
+export const callLayout = {layout: tween(390)};
 
 /* ── Tabs sliding (16-tabs-sliding) ────────────────────────────
    The active pill travels between options over --tabs-dur (250ms). */
@@ -112,12 +105,12 @@ export const morphIconTransition = (open: boolean): Transition =>
 /* ── Texts reveal (18-texts-reveal), for framer-driven lists ───
    A blurred rise of --stagger-distance (12px) over 500ms. */
 export const revealItem = (index = 0) => ({
-  initial: { opacity: 0, y: 12, filter: 'blur(3px)' },
+  initial: { opacity: 0, y: 8 },
   animate: {
     opacity: 1,
     y: 0,
     filter: 'blur(0px)',
-    transition: { ...tween(500), delay: prefersReducedMotion() ? 0 : s(DUR.stagger * index) },
+    transition: { ...tween(290), delay: prefersReducedMotion() ? 0 : s(28 * Math.min(index, 5)) },
     transitionEnd: { filter: 'none' },
   },
 });

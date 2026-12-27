@@ -1,67 +1,36 @@
-import React from 'react';
-import { XCircle, AlertTriangle, Info, X } from './ui/icons';
+import { useEffect, useState } from 'react';
+import { XCircle, AlertTriangle, Info, X, CheckCircle2 } from './ui/icons';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useToastStore } from '../store/useToastStore';
-import type { ToastType } from '../store/useToastStore';
+import { useToastStore, type Toast as Notice } from '../store/useToastStore';
 import { toastMotion } from '../lib/motion';
-import { SuccessCheck } from './ui/transitions';
 
-const iconMap: Record<ToastType, React.ReactNode> = {
-  success: <span style={{ display: 'inline-flex', color: 'hsl(var(--foreground))' }}><SuccessCheck size={16} /></span>,
-  error:   <XCircle size={16} color="#ef4444" />,
-  warning: <AlertTriangle size={16} color="#f59e0b" />,
-  info:    <Info size={16} color="#3b82f6" />,
-};
+const icons = {success:CheckCircle2, error:XCircle, warning:AlertTriangle, info:Info};
 
-export default function Toast() {
-  const toasts = useToastStore(s => s.toasts);
-  const removeToast = useToastStore(s => s.removeToast);
+function Notification({notice}: {notice:Notice}) {
+  const {id,type,msg,action,duration}=notice;
+  const remove=useToastStore(s=>s.removeToast);
+  const [hover,setHover]=useState(false);
+  const [focused,setFocused]=useState(false);
+  useEffect(()=>{
+    if(hover || focused)return;
+    const timer=setTimeout(()=>remove(id),duration);
+    return ()=>clearTimeout(timer);
+  },[hover,focused,id,duration,remove]);
+  const Icon=icons[type];
+  return <motion.div {...toastMotion} className={'wp-notice '+type}
+    onMouseEnter={()=>setHover(true)} onMouseLeave={()=>setHover(false)}
+    onFocus={()=>setFocused(true)} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setFocused(false);}}>
+    <Icon size={18}/>
+    <span role={type==='error'?'alert':'status'}>{msg}</span>
+    {action && <button className={'wp-btn '+(action.variant==='primary'?'wp-btn-primary':'wp-btn-ghost')}
+      onClick={()=>{remove(id);action.onClick();}}>{action.label}</button>}
+    <button className="wp-icon-ghost sm" aria-label="Dismiss notification" onClick={()=>remove(id)}><X size={15}/></button>
+  </motion.div>;
+}
 
-  return (
-    <div className="toast-container" style={{ perspective: 1000 }}>
-      <AnimatePresence>
-        {toasts.map(t => (
-          <motion.div
-            key={t.id}
-            {...toastMotion}
-            className={`toast ${t.type}`}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
-              {iconMap[t.type]}
-            </div>
-            <span style={{ flex: 1, fontSize: 13, color: 'hsl(var(--foreground))' }}>{t.msg}</span>
-            {t.action && (
-              <motion.button
-                whileTap={{ scale: 0.94 }}
-                className={t.action.variant === 'danger' ? 'btn' : t.action.variant === 'primary' ? 'btn btn-primary' : 'btn btn-secondary'}
-                style={{
-                  padding: '3px 9px',
-                  fontSize: 11.5,
-                  fontWeight: 600,
-                  borderRadius: 8,
-                  flexShrink: 0,
-                  cursor: 'pointer',
-                  ...(t.action.variant === 'danger' ? {
-                    backgroundColor: '#ef4444',
-                    color: '#ffffff',
-                    border: 'none',
-                    boxShadow: '0 2px 6px rgba(239, 68, 68, 0.35)'
-                  } : {})
-                }}
-                onClick={() => { t.action!.onClick(); removeToast(t.id); }}
-              >
-                {t.action.label}
-              </motion.button>
-            )}
-            <button
-              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'hsl(var(--muted-foreground))', display: 'flex', padding: 2 }}
-              onClick={() => removeToast(t.id)}
-            >
-              <X size={13} />
-            </button>
-          </motion.div>
-        ))}
-      </AnimatePresence>
-    </div>
-  );
+export default function Toast(){
+  const notices=useToastStore(s=>s.toasts);
+  return <div className="wp-notices" aria-label="Notifications">
+    <AnimatePresence>{notices.slice(0,3).map(notice=><Notification key={notice.id} notice={notice}/>)}</AnimatePresence>
+  </div>;
 }

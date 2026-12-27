@@ -9,10 +9,14 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@livekit/track-processors": "^0.9.1",
     "@phosphor-icons/react": "^2.1.10",
     "@supabase/supabase-js": "^2.112.4",
     "clsx": "^2.1.1",
     "framer-motion": "^13.1.1",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
+    "livekit-client": "^2.26.3",
     "mammoth": "^1.12.3",
     "pdfjs-dist": "^6.3.289",
     "react": "^19.1.0",

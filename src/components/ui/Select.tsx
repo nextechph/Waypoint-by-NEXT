@@ -1,7 +1,7 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useLayoutEffect, useId } from 'react';
 import { ChevronDown, Check } from './icons';
-import { motion, AnimatePresence } from 'framer-motion';
-import { dropdownMotion } from '../../lib/motion';
+import {createPortal} from 'react-dom';
+import './select.css';
 
 export interface SelectOption<T extends string = string> {
   value: T;
@@ -9,9 +9,13 @@ export interface SelectOption<T extends string = string> {
   subLabel?: string;
   icon?: React.ReactNode;
   color?: string;
+  disabled?: boolean;
+  group?: string;
 }
 
 interface Props<T extends string = string> {
+  id?: string;
+  'aria-label'?: string;
   value: T;
   options: SelectOption<T>[];
   onChange: (value: T) => void;
@@ -25,263 +29,142 @@ interface Props<T extends string = string> {
   align?: 'left' | 'right';
 }
 
-export function Select<T extends string = string>({
-  value,
-  options,
-  onChange,
-  placeholder = 'Select option...',
-  prefix,
-  size = 'md',
-  disabled = false,
-  style,
-  className,
-  placement = 'auto',
-  align = 'left',
-}: Props<T>) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [computedPlacement, setComputedPlacement] = useState<'top' | 'bottom'>(
-    placement === 'top' ? 'top' : 'bottom'
-  );
-  const containerRef = useRef<HTMLDivElement>(null);
+// Accept option markup for controls with dynamic labels and grouped choices.
+export function Choice({children,...props}:Omit<Props<string>,'options'> & {children:React.ReactNode}){
+  const options:SelectOption[]=[];
+  function collect(nodes:React.ReactNode,group?:string){
+    React.Children.forEach(nodes,node=>{
+      if(!React.isValidElement<React.ComponentProps<'option'>>(node))return;
+      const {children,label,value,disabled}=node.props;
+      if(node.type==='optgroup')return collect(children,label);
+      const text=label??React.Children.toArray(children).join('');
+      options.push({label:text,value:String(value??text),group,disabled});
+    });
+  }
+  collect(children);
+  return <Select {...props} options={options} className={'wp-choice '+(props.className||'')}/>;
+}
 
-  const selectedOption = options.find(o => o.value === value);
+export function Select<T extends string>({
+  value,options,onChange,placeholder='Select option…',prefix,size='md',disabled,
+  style,className='',placement='auto',align='left',id,'aria-label':label,
+}:Props<T>){
+  const listId=useId();
+  const trigger=useRef<HTMLButtonElement>(null);
+  const menu=useRef<HTMLDivElement>(null);
+  const search=useRef({text:'',time:0});
+  const [active,setActive]=useState<number|null>(null);
+  const open=active!==null&&!disabled;
+  const selected=options.findIndex(o=>o.value===value);
+  const current=options[selected];
+  const enabled=options.map((_,i)=>i).filter(i=>!options[i].disabled);
+  const first=enabled[0]??-1;
+  const last=enabled[enabled.length-1]??-1;
+  const initial=enabled.includes(selected)?selected:first;
+  const topLayer=typeof HTMLElement!=='undefined' && 'showPopover' in HTMLElement.prototype;
+  function close(){setActive(null);search.current.text='';}
+  function choose(i:number){
+    const option=options[i];
+    if(!option||option.disabled)return;
+    close();
+    trigger.current?.focus({preventScroll:true});
+    onChange(option.value);
+  }
 
-  const calculatePlacement = () => {
-    if (placement === 'top') return 'top';
-    if (placement === 'bottom') return 'bottom';
-    if (!containerRef.current) return 'bottom';
-
-    const rect = containerRef.current.getBoundingClientRect();
-    const spaceBelowWindow = window.innerHeight - rect.bottom;
-    const spaceAboveWindow = rect.top;
-
-    // Check closest scrollable or modal container if present
-    const scrollParent = containerRef.current.closest<HTMLElement>(
-      '.roadmap-modal-body, .modal-body, .modal, [class*="modal-body"], [style*="overflow"]'
-    );
-    let spaceBelow = spaceBelowWindow;
-    let spaceAbove = spaceAboveWindow;
-
-    if (scrollParent) {
-      const parentRect = scrollParent.getBoundingClientRect();
-      const spaceBelowInParent = parentRect.bottom - rect.bottom;
-      const spaceAboveInParent = rect.top - parentRect.top;
-      spaceBelow = Math.min(spaceBelowWindow, spaceBelowInParent);
-      spaceAbove = Math.min(spaceAboveWindow, spaceAboveInParent);
+  useLayoutEffect(()=>{
+    const button=trigger.current,box=menu.current;
+    if(disabled){close();return;}
+    if(!open||!button||!box)return;
+    if(topLayer)box.showPopover();
+    const preferredWidth=box.offsetWidth;
+    function place(){
+      if(!box||!button)return;
+      const r=button.getBoundingClientRect();
+      const edge=8,gap=6;
+      const width=Math.min(innerWidth-edge*2,Math.max(r.width,185,Math.min(340,preferredWidth)));
+      const left=align==='right'?r.right-width:r.left;
+      box.style.width=width+'px';
+      box.style.left=Math.max(edge,Math.min(left,innerWidth-edge-width))+'px';
+      const above=r.top-gap-edge,below=innerHeight-r.bottom-gap-edge;
+      const height=Math.min(300,box.scrollHeight+2);
+      const up=placement==='top'?above>=height||above>below:below<height&&above>below;
+      box.style.maxHeight=Math.max(0,Math.min(300,up?above:below))+'px';
+      box.style.top=up?'auto':r.bottom+gap+'px';
+      box.style.bottom=up?innerHeight-r.top+gap+'px':'auto';
+      box.dataset.side=up?'top':'bottom';
     }
-
-    return (spaceBelow < 210 && spaceAbove > spaceBelow) ? 'top' : 'bottom';
-  };
-
-  const handleToggleOpen = () => {
-    if (disabled) return;
-    if (!isOpen) {
-      setComputedPlacement(calculatePlacement());
-      setIsOpen(true);
-    } else {
-      setIsOpen(false);
+    function outside(e:Event){
+      if(!box?.contains(e.target as Node)&&!button?.contains(e.target as Node))close();
     }
-  };
-
-  // Close on click outside & calculate auto placement
-  useEffect(() => {
-    function handleClickOutside(e: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
-      }
-    }
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        setIsOpen(false);
-      }
-    }
-    if (isOpen) {
-      setComputedPlacement(calculatePlacement());
-      document.addEventListener('mousedown', handleClickOutside);
-      document.addEventListener('keydown', handleKeyDown);
-    }
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      document.removeEventListener('keydown', handleKeyDown);
+    place();
+    const observer=new ResizeObserver(place);
+    observer.observe(button);
+    document.addEventListener('pointerdown',outside,true);
+    document.addEventListener('focusin',outside,true);
+    window.addEventListener('resize',place);
+    window.addEventListener('scroll',place,true);
+    return ()=>{
+      observer.disconnect();
+      document.removeEventListener('pointerdown',outside,true);
+      document.removeEventListener('focusin',outside,true);
+      window.removeEventListener('resize',place);
+      window.removeEventListener('scroll',place,true);
     };
-  }, [isOpen, placement]);
+  },[open,placement,align,options.length,topLayer,disabled]);
+  useLayoutEffect(()=>{
+    if(open&&active!==null)menu.current?.querySelector<HTMLElement>('[data-index="'+active+'"]')?.scrollIntoView({block:'nearest'});
+  },[active,open]);
 
-  const isSmall = size === 'sm';
-  const isTop = computedPlacement === 'top';
-  const menuMotion = dropdownMotion(isTop
-    ? (align === 'right' ? 'bottom-right' : 'bottom-left')
-    : (align === 'right' ? 'top-right' : 'top-left'));
+  function keyDown(e:React.KeyboardEvent<HTMLButtonElement>){
+    if(e.ctrlKey||e.metaKey||e.altKey)return;
+    if(e.key==='Tab'){close();return;}
+    if(e.key==='Escape'&&!open)return;
+    const index=enabled.indexOf(active??-1);
+    switch(e.key){
+      case 'Escape':close();break;
+      case 'Home':setActive(first);break;
+      case 'End':setActive(last);break;
+      case 'ArrowDown':setActive(!open?initial:enabled[index+1]??last);break;
+      case 'ArrowUp':setActive(!open?(initial===selected?initial:last):enabled[index-1]??first);break;
+      case 'Enter':case ' ':if(open)choose(active);else setActive(initial);break;
+      default:{
+        if(e.key.length!==1)return;
+        const now=Date.now();
+        const text=(now-search.current.time<600?search.current.text:'')+e.key.toLowerCase();
+        search.current={text,time:now};
+        const match=enabled.find(i=>options[i].label.toLowerCase().startsWith(text));
+        if(match!==undefined)setActive(match);
+      }
+    }
+    e.preventDefault();e.stopPropagation();
+  }
 
-  return (
-    <div
-      ref={containerRef}
-      style={{
-        position: 'relative',
-        display: 'inline-block',
-        width: isSmall ? 'auto' : '100%',
-        minWidth: isSmall ? 120 : 160,
-        zIndex: isOpen ? 100 : 'auto',
-        ...style,
-      }}
-      className={className}
-    >
-      {/* Trigger Button */}
-      <motion.button
-        type="button"
-        whileTap={!disabled ? { scale: 0.98 } : undefined}
-        onClick={handleToggleOpen}
-        disabled={disabled}
-        style={{
-          width: '100%',
-          minWidth: 0,
-          maxWidth: '100%',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 8,
-          padding: isSmall ? '4px 10px' : '8px 12px',
-          fontSize: isSmall ? 11.5 : 12.5,
-          fontWeight: 600,
-          borderRadius: isSmall ? 8 : 10,
-          border: '1px solid hsl(var(--border) / 0.8)',
-          backgroundColor: isOpen
-            ? 'hsl(var(--secondary) / 0.8)'
-            : 'hsl(var(--card))',
-          color: selectedOption?.color || 'hsl(var(--foreground))',
-          boxShadow: isOpen
-            ? 'var(--neu-shadow-pressed)'
-            : 'var(--neu-shadow-raised-sm)',
-          cursor: disabled ? 'not-allowed' : 'pointer',
-          outline: 'none',
-          transition: 'all 0.18s ease',
-          boxSizing: 'border-box',
-          opacity: disabled ? 0.6 : 1,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, overflow: 'hidden', minWidth: 0, flex: 1 }}>
-          {prefix && (
-            <span style={{ fontSize: isSmall ? 11 : 12, fontWeight: 600, color: 'hsl(var(--muted-foreground))', flexShrink: 0 }}>
-              {prefix}
-            </span>
-          )}
-          {selectedOption?.icon && (
-            <span style={{ display: 'flex', alignItems: 'center', color: selectedOption.color || 'hsl(var(--primary))', flexShrink: 0 }}>
-              {selectedOption.icon}
-            </span>
-          )}
-          <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', color: selectedOption?.color || 'hsl(var(--foreground))', minWidth: 0 }}>
-            {selectedOption ? selectedOption.label : placeholder}
-          </span>
-        </div>
-
-        <motion.div
-          animate={{ rotate: isOpen ? 180 : 0 }}
-          transition={{ duration: 0.2 }}
-          style={{ display: 'flex', alignItems: 'center', color: 'hsl(var(--muted-foreground))', flexShrink: 0 }}
-        >
-          <ChevronDown size={isSmall ? 12 : 14} />
-        </motion.div>
-      </motion.button>
-
-      {/* Floating Menu */}
-      <AnimatePresence>
-        {isOpen && (
-          <motion.div
-            {...menuMotion}
-            style={{
-              ...menuMotion.style,
-              position: 'absolute',
-              top: isTop ? 'auto' : '100%',
-              bottom: isTop ? '100%' : 'auto',
-              marginTop: isTop ? 0 : 4,
-              marginBottom: isTop ? 4 : 0,
-              left: align === 'right' ? 'auto' : 0,
-              right: align === 'right' ? 0 : 'auto',
-              zIndex: 9999,
-              minWidth: isSmall ? 165 : '100%',
-              maxHeight: isTop ? 200 : 260,
-              overflowY: 'auto',
-              backgroundColor: 'hsl(var(--card) / 0.98)',
-              backdropFilter: 'blur(16px)',
-              WebkitBackdropFilter: 'blur(16px)',
-              border: '1px solid hsl(var(--border) / 0.9)',
-              borderRadius: 12,
-              padding: 5,
-              boxShadow: '0 16px 36px -4px rgba(0,0,0,0.25), 0 6px 16px -2px rgba(0,0,0,0.12), var(--neu-shadow-raised)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 2,
-            }}
-          >
-            {options.map((opt) => {
-              const isSelected = opt.value === value;
-              return (
-                <motion.button
-                  key={opt.value}
-                  type="button"
-                  whileHover={{ x: 2 }}
-                  whileTap={{ scale: 0.98 }}
-                  onClick={() => {
-                    onChange(opt.value);
-                    setIsOpen(false);
-                  }}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    width: '100%',
-                    padding: isSmall ? '6px 8px' : '8px 10px',
-                    borderRadius: 8,
-                    border: 'none',
-                    backgroundColor: isSelected
-                      ? 'hsl(var(--primary) / 0.12)'
-                      : 'transparent',
-                    color: isSelected
-                      ? 'hsl(var(--primary))'
-                      : 'hsl(var(--foreground))',
-                    cursor: 'pointer',
-                    fontSize: isSmall ? 11.5 : 12.5,
-                    fontWeight: isSelected ? 700 : 500,
-                    textAlign: 'left',
-                    boxShadow: isSelected ? 'var(--neu-shadow-pressed)' : 'none',
-                    transition: 'all 0.15s ease',
-                  }}
-                  onMouseEnter={(e) => {
-                    if (!isSelected) {
-                      e.currentTarget.style.backgroundColor = 'hsl(var(--secondary) / 0.7)';
-                    }
-                  }}
-                  onMouseLeave={(e) => {
-                    if (!isSelected) {
-                      e.currentTarget.style.backgroundColor = 'transparent';
-                    }
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    {opt.icon && (
-                      <span style={{ display: 'flex', alignItems: 'center', color: opt.color || (isSelected ? 'hsl(var(--primary))' : 'hsl(var(--muted-foreground))') }}>
-                        {opt.icon}
-                      </span>
-                    )}
-                    <div>
-                      <div>{opt.label}</div>
-                      {opt.subLabel && (
-                        <div style={{ fontSize: 10, color: 'hsl(var(--muted-foreground))', fontWeight: 400 }}>
-                          {opt.subLabel}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {isSelected && (
-                    <Check size={13} strokeWidth={2.5} color="hsl(var(--primary))" style={{ flexShrink: 0, marginLeft: 8 }} />
-                  )}
-                </motion.button>
-              );
-            })}
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
-  );
+  const popup=open&&<div ref={menu} id={listId} popover={topLayer?'manual':undefined}
+    className="wp-choice-menu" role="listbox" aria-label={label||current?.label||placeholder}
+    onMouseDown={e=>e.preventDefault()} onClick={e=>{e.stopPropagation();e.preventDefault();}}>
+    {!enabled.length&&<div className="wp-menu-empty">No options available</div>}
+    {options.map((opt,i)=><React.Fragment key={opt.value+'-'+i}>
+      {opt.group&&opt.group!==options[i-1]?.group&&<div className="wp-choice-group">{opt.group}</div>}
+      <div id={listId+'-'+i} role="option" aria-selected={i===selected} aria-disabled={opt.disabled}
+        data-index={i} data-active={i===active} className="wp-choice-row"
+        onClick={()=>choose(i)}>
+        {opt.icon&&<span style={{color:opt.color}}>{opt.icon}</span>}
+        <span>{opt.label}{opt.subLabel&&<small>{opt.subLabel}</small>}</span>
+        {i===selected&&<Check size={15}/>}
+      </div>
+    </React.Fragment>)}
+  </div>;
+  return <div className={'wp-select '+className} data-size={size} style={style}>
+    <button ref={trigger} type="button" id={id} role="combobox" aria-label={label}
+      aria-controls={open?listId:undefined} aria-expanded={open} aria-haspopup="listbox"
+      aria-activedescendant={open&&active>=0?listId+'-'+active:undefined}
+      className="wp-select-trigger" disabled={disabled} onKeyDown={keyDown}
+      onClick={e=>{e.stopPropagation();if(open)close();else setActive(initial);}}>
+      {prefix&&<span className="wp-choice-prefix">{prefix}</span>}
+      {current?.icon&&<span style={{color:current.color}}>{current.icon}</span>}
+      <span className="wp-choice-value" style={{color:current?.color}}>{current?.label??placeholder}</span>
+      <ChevronDown size={15}/>
+    </button>
+    {popup&&(topLayer?popup:createPortal(popup,document.body))}
+  </div>;
 }

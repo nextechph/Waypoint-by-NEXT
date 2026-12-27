@@ -1,3 +1,4 @@
+import type {BoardBackground} from '../types';
 import { create } from 'zustand';
 import type { Board, Column, Card, Member, MemberRole, Attachment, Comment, Sprint } from '../types';
 import { AVATAR_COLORS, LABELS } from '../types';
@@ -24,6 +25,7 @@ interface WorkState {
   deleteBoard: (boardId: string) => void;
   deleteBoards: (boardIds: string[]) => void;
   renameBoard: (boardId: string, name: string) => void;
+  updateBoardBackground: (boardId: string, background: BoardBackground) => Promise<boolean>;
   updateBoardColor: (boardId: string, color: string) => void;
   leaveBoard: (boardId: string, userEmail: string) => void;
   switchBoard: (boardId: string) => void;
@@ -719,6 +721,14 @@ export const useWorkStore = create<WorkState>()(
             supabaseService.updateBoard(boardId, { name: cleanName });
           }
         }
+      },
+
+      updateBoardBackground: async (boardId, background) => {
+        const board = get().boards.find(item => item.id === boardId);
+        if (!board || board.type === 'roadmap') return false;
+        if (supabaseService.isConfigured() && !await supabaseService.updateBoard(boardId, { background })) return false;
+        set(state => ({ boards: updateBoards(state.boards, boardId, item => ({ ...item, background })) }));
+        return true;
       },
 
       updateBoardColor: (boardId, color) => {

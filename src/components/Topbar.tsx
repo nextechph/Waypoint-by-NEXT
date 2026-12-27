@@ -22,11 +22,12 @@ interface Props {
 }
 
 const PAGE_LABEL: Partial<Record<AppPage, string>> = {
+  chat: 'Messages', meetings: 'Meetings', files: 'Drive', notes: 'Notes',
   mywork: 'My Work',
   projects: 'Projects',
   timeline: 'Timeline',
   calendar: 'Calendar',
-  inbox: 'Inbox',
+  inbox: 'Notifications',
 };
 
 export default function Topbar({
@@ -68,7 +69,9 @@ export default function Topbar({
     <header className="topbar wp-topbar">
       <div className="wp-topbar-left">
         {isMobile && (
-          <img src={isDark ? markDark : markLight} alt="Waypoint" className="wp-topbar-mark" onClick={() => onNavigate('dashboard')} />
+          <button className="wp-brand-btn" onClick={()=>onNavigate(inProject?'projects':'dashboard')} aria-label={inProject?'Back to projects':'Today'}>
+            <img src={isDark ? markDark : markLight} alt="" className="wp-topbar-mark"/>
+          </button>
         )}
         <nav className="wp-crumbs" aria-label="Breadcrumb">
           {!isMobile && (
@@ -88,7 +91,7 @@ export default function Topbar({
           <Search size={16} className="wp-search-icon" />
           {isMobile ? null : (
             <>
-              <span className="wp-search-placeholder">{board ? `Search ${board.name}…` : 'Search anything…'}</span>
+              <span className="wp-search-placeholder">Search workspace</span>
               <kbd className="wp-kbd">⌘K</kbd>
             </>
           )}

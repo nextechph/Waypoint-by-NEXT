@@ -1,23 +1,41 @@
-import React, { useMemo } from 'react';
+import {useSlidingPill} from '../ui/transitions';
+import { CalendarBlank, ChatCircle, Cloud, NotePencil, VideoCamera } from '@phosphor-icons/react';
+import {Choice} from '../ui/Select';
+import {PersonalTasks,type TaskFeed} from '../PersonalTasks';
+import React, { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { useWorkStore } from '../../store/useWorkStore';
-import { deriveCardProgress, sortMembersWithOwnerFirst } from '../../utils';
 import {
-  useWorkspace, useMyNotifications, projectStats, priorityScore, toDate, hasTime, dayDiff,
-  formatShortDate, formatTime, timeAgo, projectMilestones, type CardMeta, type Milestone,
+  canEditBoard,
+  useWorkspace,
+  useMyNotifications,
+  projectStats,
+  priorityScore,
+  toDate,
+  hasTime,
+  dayDiff,
+  formatShortDate,
+  formatTime,
+  timeAgo,
+  projectMilestones,
+  type CardMeta,
+  type Milestone,
 } from '../../lib/workspace';
-import { AvatarStack, Eyebrow, ProgressBar, ProjectGlyph, Tag, EmptyState } from '../wp/primitives';
+import { Eyebrow, ProgressBar, ProjectGlyph, EmptyState } from '../wp/primitives';
 import heroImg from '../../assets/login-hero.jpg';
-import { Plus, Check, Crosshair, ArrowUpRight } from '../ui/icons';
+import { Plus, Check, ArrowUpRight } from '../ui/icons';
 import { revealItem } from '../../lib/motion';
-import { RevealLines, NumberPop, LearnChevron } from '../ui/transitions';
+import { NumberPop, LearnChevron } from '../ui/transitions';
 
-interface Props {
+interface Props extends TaskFeed {
+  onAccount:(id:string)=>void;
+  onMemo:(id:string)=>void;
   onOpenCard: (cardId: string, boardId?: string) => void;
   onSelectBoard: (boardId: string) => void;
   onNewTask: () => void;
+  onCreateRoadmap: () => void;
   onCreateBoard: () => void;
-  onNavigate: (page: 'projects' | 'inbox' | 'mywork') => void;
+  onNavigate: (page: 'projects' | 'inbox' | 'mywork' | 'notes' | 'chat' | 'files' | 'meetings' | 'calendar') => void;
 }
 
 export function plainText(desc: string): string {
@@ -41,164 +59,356 @@ export function relativeDay(value: string): string {
   return formatShortDate(value);
 }
 
-export default function TodayPage({ onOpenCard, onSelectBoard, onNewTask, onCreateBoard, onNavigate }: Props) {
+export default function TodayPage({ items,refresh,onMemo,onAccount,
+  onOpenCard,
+  onSelectBoard,
+  onNewTask,
+  onCreateBoard,
+  onCreateRoadmap,
+  onNavigate,
+}: Props) {
   const { user, boards, cards, myCards } = useWorkspace();
   const notifications = useMyNotifications();
-  const toggleCardComplete = useWorkStore(s => s.toggleCardComplete);
+  const toggleCardComplete = useWorkStore((s) => s.toggleCardComplete);
 
-  const pool = useMemo(() => {
-    const mine = myCards.filter(c => !c.card.completed);
-    return mine.length ? mine : cards.filter(c => !c.card.completed);
-  }, [cards, myCards]);
-
-  const priority: CardMeta | undefined = useMemo(
-    () => pool.slice().sort((a, b) => priorityScore(b) - priorityScore(a))[0],
-    [pool]
-  );
-
-  const upNext = useMemo(() => {
-    const now = new Date();
-    return pool
-      .filter(c => c.card.dueDate && c.card.id !== priority?.card.id && dayDiff(toDate(c.card.dueDate), now) >= 0)
-      .sort((a, b) => toDate(a.card.dueDate!).getTime() - toDate(b.card.dueDate!).getTime())
-      .slice(0, 4);
-  }, [pool, priority]);
+  const [personalScope, setMine] = useState<boolean | null>(null);
+  const mine = personalScope ?? myCards.length > 0;
+  const [focus, setFocus] = useState('All open');
+  const deadlineGlide=useSlidingPill<HTMLDivElement>(focus + '-' + boards.length,'[aria-pressed="true"]');
+  const [limit, setLimit] = useState(5);
+  const isOpen = (t: CardMeta) => !t.card.completed && !t.card.actualEndDate;
+  const allOpen = cards.filter(isOpen);
+  const open = mine ? myCards.filter(isOpen) : allOpen;
+  const days = (t: CardMeta) => (t.card.dueDate ? dayDiff(toDate(t.card.dueDate), new Date()) : Infinity);
+  const buckets = [
+    { name: 'All open', items: open },
+    { name: 'Overdue', items: open.filter((t) => days(t) < 0) },
+    { name: 'Today', items: open.filter((t) => days(t) === 0) },
+    { name: 'Next 7 days', items: open.filter((t) => days(t) > 0 && days(t) <= 7) },
+  ];
+  const queue = buckets
+    .find((b) => b.name === focus)!
+    .items.slice()
+    .sort(
+      (a, b) =>
+        days(a) - days(b) ||
+        (a.card.dueDate && b.card.dueDate ? +toDate(a.card.dueDate) - +toDate(b.card.dueDate) : 0) ||
+        priorityScore(b) - priorityScore(a)
+    );
+  const priority = queue[0];
 
   const inMotion = useMemo(() => {
     return boards
-      .map(b => ({ board: b, stats: projectStats(b) }))
+      .map((b) => ({ board: b, stats: projectStats(b) }))
       .sort((a, b) => {
         const aActive = a.stats.progress < 100 ? 1 : 0;
         const bActive = b.stats.progress < 100 ? 1 : 0;
         if (aActive !== bActive) return bActive - aActive;
-        return (b.stats.total - b.stats.done) - (a.stats.total - a.stats.done);
+        return b.stats.total - b.stats.done - (a.stats.total - a.stats.done);
       })
       .slice(0, 5);
   }, [boards]);
 
   const upcomingMilestones = useMemo(() => {
-    const list: Array<{ m: Milestone; board: typeof boards[number] }> = [];
-    boards.forEach(b => {
+    const list: Array<{ m: Milestone; board: (typeof boards)[number] }> = [];
+    boards.forEach((b) => {
       const { items, fromTasks } = projectMilestones(b);
-      if (fromTasks) items.filter(m => m.status !== 'completed').forEach(m => list.push({ m, board: b }));
+      if (fromTasks) items.filter((m) => m.status !== 'completed').forEach((m) => list.push({ m, board: b }));
     });
     return list.sort((a, z) => (a.m.date || '9999').localeCompare(z.m.date || '9999'));
   }, [boards]);
 
-  const nextMilestone = useMemo(() => {
-    const first = upcomingMilestones[0];
-    if (first) return { title: first.m.title, board: first.board, date: first.m.date, progress: first.m.progress, cardId: first.m.cardId };
-    const project = inMotion.find(x => x.stats.progress < 100 && x.stats.total > 0);
-    return project ? { title: project.board.name, board: project.board, date: project.stats.due, progress: project.stats.progress, cardId: undefined } : null;
-  }, [upcomingMilestones, inMotion]);
-
-  const dueToday = pool.filter(c => c.card.dueDate && dayDiff(toDate(c.card.dueDate), new Date()) === 0).length;
-  const overdue = pool.filter(c => c.card.dueDate && dayDiff(toDate(c.card.dueDate), new Date()) < 0).length;
   const firstName = user?.name?.split(' ')[0];
   const hour = new Date().getHours();
+  const nextMeeting=items.filter(item=>item.kind==='meeting'&&!item.trashed&&item.starts_at&&Date.parse(item.starts_at)>=Date.now())
+    .sort((a,b)=>Date.parse(a.starts_at!)-Date.parse(b.starts_at!))[0];
+  const shortcuts=[
+    {page:'notes',label:'Open Notes',Icon:NotePencil},
+    {page:'chat',label:'Send a message',Icon:ChatCircle},
+    {page:'files',label:'Open Drive',Icon:Cloud},
+    {page:'meetings',label:'Open Meetings',Icon:VideoCamera},
+  ] as const;
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 
   return (
     <div className="wp-page">
       <div className="wp-page-inner">
-        {/* Hero */}
-        <header className="wp-hero">
+        <header className="wp-hero compact">
           <div>
-            <RevealLines>
-              <h1 className="wp-display">Make progress.</h1>
-              <p className="wp-lede">
-                {greeting}{firstName ? `, ${firstName}` : ''}. Your priorities, projects, and next steps — in one place.
-              </p>
-            </RevealLines>
-            <motion.div className="wp-hero-stats" {...revealItem(2)}>
-              <span><strong><NumberPop value={boards.length} /></strong> active {boards.length === 1 ? 'project' : 'projects'}</span>
-              <span className="wp-dot-sep" />
-              <span><strong><NumberPop value={dueToday} /></strong> due today</span>
-              {overdue > 0 && (
-                <>
-                  <span className="wp-dot-sep" />
-                  <span className="wp-text-danger"><strong><NumberPop value={overdue} /></strong> overdue</span>
-                </>
-              )}
-            </motion.div>
+            <h1 className="wp-display md">
+              {greeting}
+              {firstName ? `, ${firstName}` : ''}
+            </h1>
+            <p className="wp-lede">
+              {!boards.length
+                ? 'Manage personal tasks, meetings, and projects from one place.'
+                : allOpen.length
+                  ? `${allOpen.length} open ${allOpen.length === 1 ? 'task' : 'tasks'} across ${boards.length} ${boards.length === 1 ? 'project' : 'projects'}`
+                  : 'Your projects at a glance.'}
+            </p>
           </div>
-          <motion.button type="button" className="wp-btn wp-btn-outline lg" onClick={onNewTask} {...revealItem(1)}>
-            <Plus size={16} weight="bold" /> New task
-          </motion.button>
+          {(<button className="wp-btn wp-btn-primary" onClick={onNewTask}>
+              <Plus size={16} /> New task
+            </button>
+          )}
         </header>
-
-        {/* Next milestone */}
-        {nextMilestone && (
-          <motion.section className="wp-milestone-hero" {...revealItem(0.5)}>
-            <img src={heroImg} alt="" aria-hidden />
-            <div className="wp-milestone-hero-body">
-              <Eyebrow style={{ color: 'rgba(255,255,255,0.6)' }}>Your next milestone</Eyebrow>
-              <h2>{nextMilestone.title}</h2>
-              <p>{nextMilestone.cardId ? nextMilestone.board.name : (nextMilestone.board.description ? plainText(nextMilestone.board.description) : 'Keep the momentum — this project is next on your path.')}</p>
-              <div className="wp-milestone-hero-progress">
-                <ProgressBar value={nextMilestone.progress} />
-                <span><NumberPop value={nextMilestone.progress} />%</span>
-                {nextMilestone.date && <span>Due {formatShortDate(nextMilestone.date)}</span>}
-              </div>
-              <div className="wp-milestone-hero-actions">
-                {nextMilestone.cardId && (
-                  <button type="button" className="wp-btn wp-btn-light t-learn" onClick={() => onOpenCard(nextMilestone.cardId!, nextMilestone.board.id)}>Open milestone <LearnChevron size={15} /></button>
-                )}
-                <button type="button" className="wp-btn wp-btn-glass" onClick={() => onSelectBoard(nextMilestone.board.id)}>View project <ArrowUpRight size={15} /></button>
+        <PersonalTasks refresh={refresh} items={items.filter(i=>i.kind==='task'&&!i.done&&!i.trashed).slice(0,5)}/>
+        {!boards.length ? (
+          <section className="first-project" aria-label="Create your first project">
+            <div className="wp-milestone-hero ux-feature">
+              <img src={heroImg} alt="" />
+              <div className="wp-milestone-hero-body">
+                <Eyebrow>First project</Eyebrow>
+                <h2>Board or roadmap?</h2>
+                <p>Compare two ways to plan a website launch. Your new project starts with your own tasks.</p>
               </div>
             </div>
-          </motion.section>
-        )}
-
-        {/* Direction + Up next */}
-        <div className="wp-today-grid">
-          <motion.section {...revealItem(1)}>
-            <Eyebrow>Today’s direction</Eyebrow>
-            <div className="wp-rule" />
-            {priority ? (
-              <PriorityCard
-                item={priority}
-                onFocus={() => onOpenCard(priority.card.id, priority.board.id)}
-                onOpenProject={() => onSelectBoard(priority.board.id)}
-                onComplete={() => toggleCardComplete(priority.card.id)}
-              />
-            ) : (
-              <EmptyState
-                title="Nothing on your path yet"
-                body="Add a task to set today’s direction."
-                action={<button type="button" className="wp-btn wp-btn-primary" onClick={onNewTask}><Plus size={15} weight="bold" /> New task</button>}
-              />
-            )}
-          </motion.section>
-
-          <motion.aside className="wp-upnext" {...revealItem(2)}>
-            <Eyebrow>Up next</Eyebrow>
-            <div className="wp-rule" />
-            {upNext.length === 0 ? (
-              <p className="wp-muted" style={{ padding: '12px 0' }}>No upcoming deadlines. Enjoy the clear road.</p>
-            ) : (
-              <ol className="wp-timeline-list">
-                {upNext.map((item, i) => (
-                  <li key={item.card.id} className={i === 0 ? 'first' : undefined}>
-                    <button type="button" onClick={() => onOpenCard(item.card.id, item.board.id)}>
-                      <span className="wp-tl-time">{relativeDay(item.card.dueDate!)}</span>
-                      <span className="wp-tl-title">{item.card.title}</span>
-                      <span className="wp-tl-meta">{item.board.name} <span className="wp-dot-sep" /> {item.columnName}</span>
-                    </button>
-                  </li>
+            <article className="ux-panel">
+              <h3>Board</h3>
+              <p>Move tasks through stages and see what’s ready for review.</p>
+              <div className="project-preview board-preview" aria-label="Example board">
+                {['To do', 'In progress', 'Done'].map((stage, i) => (
+                  <div key={stage}>
+                    <strong>{stage}</strong>
+                    <span>{['Test links', 'Write copy', 'Plan pages'][i]}</span>
+                    <span>{['Publish site', 'Edit photos', 'Pick fonts'][i]}</span>
+                  </div>
                 ))}
-              </ol>
-            )}
-          </motion.aside>
-        </div>
+              </div>
+              <button className="wp-btn wp-btn-primary" onClick={onCreateBoard}>
+                <Plus size={16} /> Create board
+              </button>
+            </article>
+            <article className="ux-panel">
+              <h3>Roadmap</h3>
+              <p>Schedule phases, track milestones and share progress reports.</p>
+              <div className="project-preview roadmap-preview" aria-label="Example roadmap">
+                <div><strong>Phase</strong><strong>Week 1</strong><strong>Week 2</strong><strong>Week 3</strong></div>
+                <div>Design<i /></div>
+                <div>Build<i /></div>
+                <div>Launch<i /></div>
+              </div>
+              <button className="wp-btn wp-btn-primary" onClick={onCreateRoadmap}>
+                <Plus size={16} /> Create roadmap
+              </button>
+            </article>
+            <aside className="ux-panel today-launchpad" aria-label="Today and workspace shortcuts">
+              <div className="ux-head"><h3>Coming up</h3>
+                <button className="wp-link sm" onClick={()=>onNavigate('calendar')}>Calendar <ArrowUpRight size={13}/></button>
+              </div>
+              {nextMeeting?<button className="today-shortcut" onClick={()=>onAccount(nextMeeting.id)}>
+                <CalendarBlank size={19}/><span><strong>{nextMeeting.title}</strong><small>{new Date(nextMeeting.starts_at!).toLocaleString(undefined,{weekday:'short',hour:'numeric',minute:'2-digit',month:'short',day:'numeric'})}</small></span>
+              </button>:<p className="today-agenda-empty">No upcoming meetings.</p>}
+              <div className="today-shortcuts">
+                <h3>Quick actions</h3>
+                {shortcuts.map(({page,label,Icon})=><button type="button" key={page} className="today-shortcut" onClick={()=>onNavigate(page)}>
+                  <Icon size={19}/><span>{label}</span><ArrowUpRight size={13}/>
+                </button>)}
+                {notifications.length>0&&<button type="button" className="today-shortcut" onClick={()=>onNavigate('inbox')}>
+                  <span>{notifications.length} {notifications.length===1?'notification':'notifications'}</span><ArrowUpRight size={13}/>
+                </button>}
+              </div>
+            </aside>
+          </section>
+        ) : (
+          <>
+            <div className={queue.length > 2 ? 'ux-dashboard ux-busy' : 'ux-dashboard'}>
+              <section className="ux-panel ux-tasks">
+                <div className="ux-head">
+                  <h2>Tasks</h2>
+                  <button className="wp-link sm" onClick={() => onNavigate('mywork')}>
+                    My work <LearnChevron size={14} />
+                  </button>
+                </div>
+                {!!allOpen.length && (
+                  <div className="ux-task-tools">
+                    <Choice
+                      className="ux-scope"
+                      aria-label="Task scope"
+                      value={mine ? 'mine' : 'all'}
+                      onChange={(choice) => {
+                        setMine(choice === 'mine');
+                        setLimit(5);
+                        setFocus('All open');
+                      }}
+                    >
+                      <option value="mine">Assigned to me</option>
+                      <option value="all">Everyone</option>
+                    </Choice>
+                    <div ref={deadlineGlide.barRef} className="ux-filters wp-glide" role="group" aria-label="Filter by deadline">{deadlineGlide.pill}
+                      {buckets.map((b) => (
+                        <button
+                          key={b.name}
+                          aria-pressed={focus === b.name}
+                          onClick={() => {
+                            setFocus(b.name);
+                            setLimit(5);
+                          }}
+                        >
+                          {b.name} <b>{b.items.length}</b>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {priority ? (
+                  <>
+                    <div className="wp-milestone-hero ux-feature">
+                      <img src={heroImg} alt="" />
+                      <div className="wp-milestone-hero-body">
+                        <Eyebrow>
+                          {!priority.card.dueDate
+                            ? 'No deadline'
+                            : days(priority) < 0
+                              ? 'Overdue · ' + formatShortDate(priority.card.dueDate)
+                              : days(priority) === 0
+                                ? hasTime(priority.card.dueDate)
+                                  ? 'Due today · ' + formatTime(priority.card.dueDate)
+                                  : 'Due today'
+                                : 'Due ' + formatShortDate(priority.card.dueDate)}
+                        </Eyebrow>
+                        <h2>{priority.card.title}</h2>
+                        <p>
+                          {priority.board.name} · {priority.columnName}
+                        </p>
+                        <div className="wp-milestone-hero-actions">
+                          <button
+                            className="wp-btn wp-btn-light"
+                            onClick={() => onOpenCard(priority.card.id, priority.board.id)}
+                          >
+                            Open task <ArrowUpRight size={15} />
+                          </button>
+                          {canEditBoard(priority.board, user?.email) && (
+                            <button
+                              className="wp-btn wp-btn-glass"
+                              onClick={() => toggleCardComplete(priority.card.id)}
+                            >
+                              <Check size={15} /> Mark done
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    {queue.slice(1, limit).map(({ card, board }) => (
+                      <button className="ux-row" key={card.id} onClick={() => onOpenCard(card.id, board.id)}>
+                        <span>
+                          <strong>{card.title}</strong>
+                          <small>{board.name}</small>
+                        </span>
+                        <small>{card.dueDate ? relativeDay(card.dueDate) : 'No due date'}</small>
+                      </button>
+                    ))}
+                    {queue.length > limit && (
+                      <button className="wp-link ux-more" onClick={() => setLimit(limit + 5)}>
+                        Show more ({queue.length - limit})
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <EmptyState illustration="today"
+                    title={
+                      !allOpen.length
+                        ? 'No open tasks'
+                        : !open.length
+                          ? 'No tasks assigned to you'
+                          : 'No tasks in this period'
+                    }
+                    body={
+                      !allOpen.length
+                        ? 'New tasks will appear here in deadline order.'
+                        : !open.length
+                          ? 'Switch to everyone to see the rest of the team’s work.'
+                          : 'Choose another deadline to see more tasks.'
+                    }
+                    action={
+                      !!allOpen.length && (
+                        <button
+                          className="wp-link sm"
+                          onClick={() => {
+                            if (!open.length) setMine(false);
+                            setFocus('All open');
+                          }}
+                        >
+                          {open.length ? 'Clear deadline filter' : 'Show everyone'}
+                        </button>
+                      )
+                    }
+                  />
+                )}
+              </section>
+              <aside className="ux-panel">
+                <div className="ux-head">
+                  <h2>Projects</h2>
+                  <button className="wp-link sm" onClick={() => onNavigate('projects')}>
+                    View all <LearnChevron size={14} />
+                  </button>
+                </div>
+                {inMotion.map(({ board, stats }) => (
+                  <button className="ux-row" key={board.id} onClick={() => onSelectBoard(board.id)}>
+                    <ProjectGlyph id={board.id} size={40} />
+                    <span>
+                      <strong>{board.name}</strong>
+                      <small>
+                        {stats.overdue
+                          ? stats.overdue + ' overdue'
+                          : stats.total
+                            ? stats.total - stats.done + ' open'
+                            : 'No tasks'}
+                      </small>
+                    </span>
+                    <span className="ux-progress">
+                      {stats.progress}%<ProgressBar value={stats.progress} />
+                    </span>
+                  </button>
+                ))}
+                <div className="ux-project-actions">
+                  <button className="wp-btn wp-btn-outline" onClick={onCreateBoard}>
+                    <Plus size={14} /> Board
+                  </button>{' '}
+                  <button className="wp-btn wp-btn-outline" onClick={onCreateRoadmap}>
+                    <Plus size={14} /> Roadmap
+                  </button>
+                </div>
+              </aside>
+              <motion.section className="ux-panel ux-activity" {...revealItem(4)}>
+                <div className="ux-head">
+                  <h2>Recent activity</h2>
+                  <button type="button" className="wp-link sm t-learn" onClick={() => onNavigate('inbox')}>
+                    Notifications <LearnChevron size={13} />
+                  </button>
+                </div>
+                {notifications.length === 0 ? (
+                  <p className="wp-muted">No new updates.</p>
+                ) : (
+                  <ul className="wp-signal-list">
+                    {notifications.slice(0, 3).map((n) => (
+                      <li key={n.id}>
+                        <button
+                          type="button"
+                          onClick={() => n.memoId ? onMemo(n.memoId) : n.accountItem ? onAccount(n.accountItem) : n.cardId && onOpenCard(n.cardId, n.boardId || undefined)}
+                          disabled={!n.cardId && !n.accountItem && !n.memoId}
+                        >
+                          <span className="wp-signal-dot" />
+                          <strong>{n.title}</strong>
+                          <span className="wp-signal-sub">{n.sub}</span>
+                          <span className="wp-dot-sep" />
+                          <span className="wp-signal-time">{timeAgo(n.time)}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </motion.section>
+            </div>
+          </>
+        )}
 
         {/* Upcoming milestones */}
         {upcomingMilestones.length > 0 && (
-          <motion.section className="wp-section" {...revealItem(2.5)}>
-            <div className="wp-section-head">
+          <motion.section className="ux-panel ux-followup" {...revealItem(2.5)}>
+            <div className="ux-head">
               <div>
-                <Eyebrow>Milestones, not just tasks</Eyebrow>
-                <h2 className="wp-h2">Upcoming milestones</h2>
+                <h2>Upcoming milestones</h2>
               </div>
             </div>
             <ul className="wp-milestone-rows">
@@ -206,153 +416,19 @@ export default function TodayPage({ onOpenCard, onSelectBoard, onNewTask, onCrea
                 <li key={m.id} className={m.status}>
                   <button type="button" onClick={() => m.cardId && onOpenCard(m.cardId, board.id)}>
                     <span className={`wp-ms-mark ${m.status}`} />
-                    <span className="wp-ms-title">{m.title} <em>· {board.name}</em></span>
+                    <span className="wp-ms-title">
+                      {m.title} <em>· {board.name}</em>
+                    </span>
                     <span className="wp-ms-date">{m.date ? formatShortDate(m.date) : '—'}</span>
-                    <span className="wp-ms-status"><NumberPop value={m.progress} />%</span>
+                    <span className="wp-ms-status">
+                      <NumberPop value={m.progress} />%
+                    </span>
                   </button>
                 </li>
               ))}
             </ul>
           </motion.section>
         )}
-
-        {/* In motion */}
-        <motion.section className="wp-section" {...revealItem(3)}>
-          <div className="wp-section-head">
-            <div>
-              <Eyebrow>Project overview</Eyebrow>
-              <h2 className="wp-h2">In motion</h2>
-            </div>
-            {boards.length > 0 && (
-              <button type="button" className="wp-link t-learn" onClick={() => onNavigate('projects')}>
-                All projects <LearnChevron size={14} />
-              </button>
-            )}
-          </div>
-          {inMotion.length === 0 ? (
-            <EmptyState
-              title="No projects yet"
-              body="Projects hold your boards and roadmaps. Start one to see it move here."
-              action={<button type="button" className="wp-btn wp-btn-primary" onClick={onCreateBoard}><Plus size={15} weight="bold" /> New project</button>}
-            />
-          ) : (
-            <div className="wp-motion-list">
-              {inMotion.map(({ board, stats }) => (
-                <button key={board.id} type="button" className="wp-motion-row t-learn" onClick={() => onSelectBoard(board.id)}>
-                  <ProjectGlyph id={board.id} />
-                  <span className="wp-motion-main">
-                    <span className="wp-motion-title">{board.name}</span>
-                    <span className="wp-motion-desc">
-                      {board.description ? plainText(board.description) : `${stats.total} ${stats.total === 1 ? 'task' : 'tasks'} across ${board.columns?.length || 0} ${board.type === 'roadmap' ? 'phases' : 'columns'}`}
-                    </span>
-                    <Tag>{board.type === 'roadmap' ? 'Roadmap' : 'Board'}</Tag>
-                  </span>
-                  <span className="wp-motion-col hide-on-mobile">
-                    <Eyebrow>Owners</Eyebrow>
-                    <AvatarStack members={sortMembersWithOwnerFirst(board.members || [], board.createdBy)} />
-                  </span>
-                  <span className="wp-motion-col wp-motion-progress">
-                    <Eyebrow>Progress</Eyebrow>
-                    <span className="wp-motion-progress-row">
-                      <ProgressBar value={stats.progress} />
-                      <span className="wp-num"><NumberPop value={stats.progress} />%</span>
-                    </span>
-                  </span>
-                  <span className="wp-motion-due hide-on-mobile">
-                                        {stats.due ? `Due ${formatShortDate(stats.due)}` : stats.total && stats.progress === 100 ? 'Complete' : 'No due date'}
-                  </span>
-                  <span className="wp-motion-chevron"><LearnChevron size={16} /></span>
-                </button>
-              ))}
-            </div>
-          )}
-        </motion.section>
-
-        {/* Recent signals */}
-        <motion.section className="wp-signals" {...revealItem(4)}>
-          <div className="wp-signals-head">
-            <Eyebrow>Recent signals</Eyebrow>
-            <button type="button" className="wp-link sm t-learn" onClick={() => onNavigate('inbox')}>
-              View all activity <LearnChevron size={13} />
-            </button>
-          </div>
-          {notifications.length === 0 ? (
-            <p className="wp-muted">Quiet for now — comments, assignments and deadlines will show up here.</p>
-          ) : (
-            <ul className="wp-signal-list">
-              {notifications.slice(0, 3).map(n => (
-                <li key={n.id}>
-                  <button
-                    type="button"
-                    onClick={() => n.cardId && onOpenCard(n.cardId, n.boardId || undefined)}
-                    disabled={!n.cardId}
-                  >
-                    <span className="wp-signal-dot" />
-                    <strong>{n.title}</strong>
-                    <span className="wp-signal-sub">{n.sub}</span>
-                    <span className="wp-dot-sep" />
-                    <span className="wp-signal-time">{timeAgo(n.time)}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </motion.section>
-      </div>
-    </div>
-  );
-}
-
-function PriorityCard({ item, onFocus, onOpenProject, onComplete }: {
-  item: CardMeta;
-  onFocus: () => void;
-  onOpenProject: () => void;
-  onComplete: () => void;
-}) {
-  const { card, board, columnName } = item;
-  const progress = deriveCardProgress(card, columnName);
-  const desc = plainText(card.description);
-  const overdue = card.dueDate && dayDiff(toDate(card.dueDate), new Date()) < 0;
-
-  return (
-    <div className="wp-priority">
-      <div className="wp-priority-icon" aria-hidden>
-        <svg width="26" height="26" viewBox="0 0 26 26" fill="none">
-          <circle cx="13" cy="13" r="11" stroke="currentColor" strokeWidth="1.6" />
-          <circle cx="13" cy="13" r="6" stroke="currentColor" strokeWidth="1.6" />
-          <circle cx="13" cy="13" r="2" fill="currentColor" />
-        </svg>
-      </div>
-      <div className="wp-priority-body">
-        <div className="wp-priority-top">
-          <Eyebrow>Priority task</Eyebrow>
-          {card.dueDate && (
-            <span className={`wp-priority-due${overdue ? ' danger' : ''}`}>
-                            {overdue ? `Overdue · ${formatShortDate(card.dueDate)}` : `Due ${formatShortDate(card.dueDate)}`}
-            </span>
-          )}
-        </div>
-        <h3 className="wp-priority-title">{card.title}</h3>
-        {desc && <p className="wp-priority-desc">{desc.length > 180 ? `${desc.slice(0, 180)}…` : desc}</p>}
-        <div className="wp-priority-foot">
-          <div className="wp-priority-meta">
-            <button type="button" className="wp-tag wp-tag-btn" onClick={onOpenProject}>
-              {board.name}
-            </button>
-            <div className="wp-priority-progress">
-              <ProgressBar value={progress} />
-              <span className="wp-muted-sm"><NumberPop value={progress} />% · {columnName}</span>
-            </div>
-          </div>
-          <div className="wp-priority-actions">
-            <button type="button" className="wp-btn wp-btn-ghost" onClick={onComplete} title="Mark as done">
-              <Check size={15} weight="bold" /> Done
-            </button>
-            <button type="button" className="wp-btn wp-btn-primary" onClick={onFocus}>
-              <Crosshair size={15} /> Focus this task
-            </button>
-          </div>
-        </div>
       </div>
     </div>
   );

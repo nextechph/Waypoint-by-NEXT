@@ -7,7 +7,8 @@ export interface ConfirmConfig {
   cancelText?: string;
   variant?: 'danger' | 'primary' | 'warning';
   icon?: 'trash' | 'logout' | 'alert' | 'info';
-  onConfirm: () => void;
+  field?: {label:string;value?:string;required?:boolean};
+  onConfirm: (value:string) => void;
   onCancel?: () => void;
 }
 

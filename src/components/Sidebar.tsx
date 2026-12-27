@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronRight, Plus, X, User, Sun, Moon, LogOut, KanbanSquare, Milestone } from './ui/icons';
 import {
-  House, CheckSquareOffset, Folders, Path, CalendarBlank, Tray, GearSix, Users, SidebarSimple,
+  VideoCamera, ChatCircle, Cloud, NotePencil, House, CheckSquareOffset, Folders, Path, CalendarBlank, Bell, GearSix, Users, SidebarSimple,
   type Icon as PhosphorIcon,
 } from '@phosphor-icons/react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -39,10 +39,14 @@ interface Props {
 const NAV: Array<{ page: AppPage; label: string; icon: PhosphorIcon }> = [
   { page: 'dashboard', label: 'Today', icon: House },
   { page: 'mywork', label: 'My Work', icon: CheckSquareOffset },
+  { page: 'inbox', label: 'Notifications', icon: Bell },
+  { page: 'notes', label: 'Notes', icon: NotePencil },
+  { page: 'chat', label: 'Messages', icon: ChatCircle },
+  { page: 'meetings', label: 'Meetings', icon: VideoCamera },
+  { page: 'files', label: 'Drive', icon: Cloud },
   { page: 'projects', label: 'Projects', icon: Folders },
   { page: 'timeline', label: 'Timeline', icon: Path },
   { page: 'calendar', label: 'Calendar', icon: CalendarBlank },
-  { page: 'inbox', label: 'Inbox', icon: Tray },
 ];
 
 export default function Sidebar({
@@ -63,7 +67,10 @@ export default function Sidebar({
   const logout = useAuthStore(s => s.logout);
   const isDark = useThemeStore(s => s.isDark);
   const toggleTheme = useThemeStore(s => s.toggle);
-  const { user, boards } = useWorkspace();
+  const { user, boards, myCards } = useWorkspace();
+  const [projectQuery,setProjectQuery] = useState('');
+  const matches = boards.filter(b=>b.name.toLowerCase().includes(projectQuery.trim().toLowerCase()));
+  const openMine = myCards.filter(t=>!t.card.completed && !t.card.actualEndDate).length;
 
   const [createOpen, setCreateOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -143,8 +150,10 @@ export default function Sidebar({
         {/* Primary navigation */}
         <nav ref={groupRef} {...groupProps} className="wp-nav" aria-label="Primary">
           {NAV.map(({ page: p, label, icon: NavIcon }) => (
+            <React.Fragment key={p}>
+            {!isCollapsed && (p==='dashboard'||p==='chat'||p==='files'||p==='projects') && <span className="wp-eyebrow ux-nav-group">{p==='dashboard'?'Personal':p==='chat'?'Communication':p==='files'?'Workspace':'Planning'}</span>}
             <button
-              key={p}
+              aria-current={isNavActive(p) ? "page" : undefined}
               type="button"
               className={`wp-nav-item${isNavActive(p) ? ' active' : ''}`}
               onClick={() => go(p)}
@@ -153,8 +162,10 @@ export default function Sidebar({
             >
               <NavIcon size={isCollapsed ? 21 : 19} weight={isNavActive(p) ? 'fill' : 'regular'} aria-hidden />
               {!isCollapsed && <span className="wp-nav-label">{label}</span>}
+              {!isCollapsed && p==='mywork' && openMine>0 && <span className="ux-count">{openMine}</span>}
               {p === 'inbox' && <Badge open={inboxUnread} className="wp-dot-badge" />}
             </button>
+            </React.Fragment>
           ))}
           {isCollapsed && tip}
         </nav>
@@ -163,7 +174,7 @@ export default function Sidebar({
         {!isCollapsed && (
           <div className="wp-side-section">
             <div className="wp-side-section-head">
-              <span className="wp-eyebrow">Projects</span>
+              <span className="wp-eyebrow">Quick access</span>
               <div ref={createRef} style={{ position: 'relative' }}>
                 <button type="button" className="wp-text-link" onClick={() => setCreateOpen(o => !o)} title="New project">
                   <Plus size={12} weight="bold" /> New
@@ -188,7 +199,9 @@ export default function Sidebar({
             </div>
             <div className="wp-project-list">
               {boards.length === 0 && <div className="wp-side-empty">No projects yet</div>}
-              {boards.map(b => (
+              {(boards.length>5 || projectQuery) && <input className="ux-project-search" type="search" aria-label="Find a project" placeholder="Find project" value={projectQuery} onChange={e=>setProjectQuery(e.target.value)}/>}
+              {!!boards.length && !matches.length && <div className="wp-side-empty">No projects found</div>}
+              {matches.map(b => (
                 <button
                   key={b.id}
                   type="button"

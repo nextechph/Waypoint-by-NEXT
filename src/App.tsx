@@ -1,3 +1,10 @@
+import { useAccountFeed } from './lib/useAccountFeed';
+import { MeetingHost } from './components/MeetingHost';
+import MeetingsPage from './components/pages/MeetingsPage';
+import TeamPage from './components/pages/TeamPage';
+import { useReminders } from './components/PersonalNotes';
+import type { Item } from './lib/projectItems';
+import ProjectSpace from './components/ProjectSpace';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Sidebar from './components/Sidebar';
@@ -16,7 +23,7 @@ import TimelinePage from './components/pages/TimelinePage';
 import InboxPage from './components/pages/InboxPage';
 import CalendarPage from './components/pages/CalendarPage';
 import ProjectHeader from './components/ProjectHeader';
-import { OverviewTab, MilestonesTab, FilesTab, ActivityTab, type ProjectTab } from './components/ProjectViews';
+import { OverviewTab, MilestonesTab, ActivityTab, type ProjectTab } from './components/ProjectViews';
 import QuickTaskModal from './components/modals/QuickTaskModal';
 import CreateBoardModal from './components/modals/CreateBoardModal';
 import CreateRoadmapModal from './components/modals/CreateRoadmapModal';
@@ -46,7 +53,7 @@ import { SHELL_PAGES, canEditBoard, getInboxSeen, markInboxSeen, useMyNotificati
 const CHECK_INTERVAL_MS = 10_000;
 
 // Page side-by-side: moving to a later destination slides forward, an earlier one back.
-const PAGE_ORDER: AppPage[] = ['dashboard', 'mywork', 'projects', 'board', 'roadmap', 'timeline', 'calendar', 'inbox'];
+const PAGE_ORDER: AppPage[] = ['dashboard', 'mywork', 'projects', 'board', 'roadmap', 'timeline', 'calendar', 'inbox', 'chat', 'meetings', 'notes', 'files'];
 
 export default function App() {
   const isAuthenticated = useAuthStore(s => s.isAuthenticated);
@@ -315,6 +322,7 @@ export default function App() {
   });
   const myNotifications = useMyNotifications();
   const [inboxSeen, setInboxSeen] = useState(() => getInboxSeen());
+  useEffect(()=>setInboxSeen(getInboxSeen()),[currentUser?.id]);
   const inboxUnread = page !== 'inbox' && myNotifications.some(n => new Date(n.time).getTime() > inboxSeen);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -326,6 +334,12 @@ export default function App() {
   const [showAddColumn, setShowAddColumn] = useState(false);
   const [showMembers, setShowMembers] = useState(false);
   const [showEmail, setShowEmail] = useState(false);
+  useReminders(currentUser?.id,currentUser?.email);
+  const accountFeed=useAccountFeed();
+  const [focus,setFocus]=useState<string>();
+  const [personal,setPersonal] = useState('');
+  const [teamProject,setTeamProject] = useState('');
+  const [target,setTarget] = useState<Item>();
   const [showSearch, setShowSearch] = useState(false);
   const [showPrivacy, setShowPrivacy] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -355,7 +369,7 @@ export default function App() {
       if (!isAuthenticated) {
         // If not logged in and not on invite/reset flow, keep the URL clean
         const params = new URLSearchParams(window.location.search);
-        if (!params.has('joinBoard') && !params.has('invite') && !params.has('reset') && !params.has('error')) {
+        if (!params.has('meeting') && !params.has('m') && !params.has('joinBoard') && !params.has('invite') && !params.has('reset') && !params.has('error')) {
           if (window.location.search) {
             window.history.replaceState({}, document.title, window.location.pathname);
           }
@@ -376,7 +390,7 @@ export default function App() {
 
       const params = new URLSearchParams(window.location.search);
       // Preserve invite and password reset flows if active
-      if (!params.has('joinBoard') && !params.has('invite') && !params.has('reset')) {
+      if (!params.has('meeting') && !params.has('m') && !params.has('joinBoard') && !params.has('invite') && !params.has('reset')) {
         if (SHELL_PAGES.includes(page)) {
           // Dashboard is the default root view - keep URL clean without ugly ?page=dashboard
           if (page === 'dashboard') params.delete('page');
@@ -434,7 +448,7 @@ export default function App() {
         localStorage.removeItem('waypoint_current_board_id_v1');
         localStorage.removeItem('waypoint_current_card_v1');
         const params = new URLSearchParams(window.location.search);
-        if (!params.has('joinBoard') && !params.has('invite') && !params.has('reset') && !params.has('error')) {
+        if (!params.has('meeting') && !params.has('m') && !params.has('joinBoard') && !params.has('invite') && !params.has('reset') && !params.has('error')) {
           window.history.replaceState({}, document.title, window.location.pathname);
         }
       } catch {}
@@ -469,6 +483,7 @@ export default function App() {
   }, [page, activeBoardId, visibleBoards, hasLoadedOnce]);
 
   const handleSelectBoard = useCallback((boardId: string, view?: 'board' | 'roadmap' | 'calendar') => {
+    setTarget(undefined);
     switchBoard(boardId);
     pushRecent({ type: 'project', id: boardId, boardId });
     setProjectTab(view === 'calendar' ? 'calendar' : view ? 'tasks' : 'overview');
@@ -501,6 +516,9 @@ export default function App() {
   }, [switchBoard, boards, viewMode]);
 
   const handleNavigate = useCallback((next: AppPage) => {
+    setFocus(undefined);
+    if (next==='notes'||next==='files'||next==='chat') {setPersonal('');setTeamProject('');}
+    else if (page==='board' || page==='roadmap') setTeamProject(activeBoardId || '');
     setPage(next);
     setFilterMemberId(null);
     if (next === 'inbox' || page === 'inbox') {
@@ -511,7 +529,7 @@ export default function App() {
       localStorage.setItem('waypoint_current_page_v1', next);
       if (SHELL_PAGES.includes(next)) localStorage.removeItem('waypoint_current_card_v1');
     } catch {}
-  }, [page]);
+  }, [page,activeBoardId]);
 
   const handleGoToDashboard = useCallback(() => handleNavigate('dashboard'), [handleNavigate]);
 
@@ -713,11 +731,28 @@ function saveAlertedSet(key: string, setObj: Set<string>) {
 
   const inProject = page === 'board' || page === 'roadmap';
 
+  const openMemo=(id:string)=>{handleNavigate('notes');setPersonal(id);};
+  const openAccount=(id:string)=>{
+    const item=accountFeed.items.find(i=>i.id===id);
+    if(!item){useToastStore.getState().showToast('This item is no longer available.','info');return;}
+    handleNavigate(item.kind==='task'?'mywork':item.kind==='meeting'?'meetings':item.kind==='chat'?'chat':item.kind==='file'?'files':'notes');
+    setTeamProject(item.kind==='note'?'account':'');
+    setFocus(id);
+  };
   const renderPage = () => {
     switch (page) {
+      case 'meetings':
+        return <MeetingsPage items={accountFeed.items} refresh={accountFeed.refresh} focus={focus} initialBoard={teamProject} openChat={id=>{handleNavigate('chat');setTeamProject(id);}}/>;
+      case 'notes':
+      case 'files':
+      case 'chat':
+        return <TeamPage page={page} project={teamProject} memo={personal}
+          focus={focus} {...accountFeed} choose={id=>{setFocus(undefined);setTeamProject(id);setPersonal('');}} onOpenCard={handleOpenCard}
+        />;
       case 'dashboard':
         return (
-          <TodayPage
+          <TodayPage {...accountFeed} onMemo={openMemo} onAccount={openAccount}
+            onCreateRoadmap={() => setShowCreateRoadmap(true)}
             onOpenCard={handleOpenCard}
             onSelectBoard={id => handleSelectBoard(id)}
             onNewTask={() => setQuickTask({})}
@@ -726,7 +761,7 @@ function saveAlertedSet(key: string, setObj: Set<string>) {
           />
         );
       case 'mywork':
-        return <MyWorkPage onOpenCard={handleOpenCard} onNewTask={() => setQuickTask({})} />;
+        return <MyWorkPage key={focus} focus={focus} {...accountFeed} onOpenCard={handleOpenCard} onNewTask={() => setQuickTask({})} />;
       case 'projects':
         return (
           <ProjectsPage
@@ -738,13 +773,14 @@ function saveAlertedSet(key: string, setObj: Set<string>) {
       case 'timeline':
         return <TimelinePage onOpenCard={handleOpenCard} onSelectBoard={id => handleSelectBoard(id)} />;
       case 'calendar':
-        return <CalendarPage onOpenCard={handleOpenCard} />;
+        return <CalendarPage items={accountFeed.items} refresh={accountFeed.refresh} onOpenCard={handleOpenCard} />;
       case 'inbox':
-        return <InboxPage onOpenCard={handleOpenCard} />;
+        return <InboxPage onMemo={openMemo} onAccount={openAccount} onOpenCard={handleOpenCard} />;
       default: {
         const activeProject = visibleBoards.find(b => b.id === activeBoardId) || null;
         const showWork = projectTab === 'tasks' || projectTab === 'calendar';
         const selectProjectTab = (t: ProjectTab) => {
+          setTarget(undefined);
           setProjectTab(t);
           if (t === 'tasks') setViewMode(activeProject?.type === 'roadmap' ? 'roadmap' : 'board');
           if (t === 'calendar') setViewMode('calendar');
@@ -794,7 +830,11 @@ function saveAlertedSet(key: string, setObj: Set<string>) {
                     />
                   )}
                   {projectTab === 'milestones' && <MilestonesTab board={activeProject} onOpenCard={cardId => handleOpenCard(cardId)} />}
-                  {projectTab === 'files' && <FilesTab board={activeProject} onOpenCard={cardId => handleOpenCard(cardId)} />}
+                  {(projectTab === 'files' || projectTab === 'notes' || projectTab === 'chat') && (
+                    <ProjectSpace target={target} key={activeProject.id + projectTab + (target?.id || "")} board={activeProject}
+                      kind={projectTab === 'files' ? 'file' : projectTab === 'notes' ? 'note' : 'chat'}
+                      onOpenCard={cardId => handleOpenCard(cardId)} />
+                  )}
                   {projectTab === 'activity' && <ActivityTab board={activeProject} onOpenCard={cardId => handleOpenCard(cardId)} />}
                 </div>
               </div>
@@ -806,6 +846,7 @@ function saveAlertedSet(key: string, setObj: Set<string>) {
   };
 
   return (
+    <MeetingHost key={currentUser?.id} items={accountFeed.items} refresh={accountFeed.refresh}>
     <div className="app-layout">
       {/* Mobile Sidebar Backdrop Overlay */}
       <div
@@ -857,7 +898,13 @@ function saveAlertedSet(key: string, setObj: Set<string>) {
       <AnimatePresence>
       {showSearch && (
         <CommandPalette
-          key="search"
+          key="search" accountItems={accountFeed.items} onAccount={openAccount}
+          onPersonal={openMemo}
+          onItem={item=>{
+            handleSelectBoard(item.board_id);
+            setProjectTab(item.kind==='chat'?'chat':item.kind==='note'?'notes':'files');
+            setTarget(item);
+          }}
           onClose={() => setShowSearch(false)}
           onOpenCard={(cardId, boardId) => handleOpenCard(cardId, boardId)}
           onSelectBoard={boardId => handleSelectBoard(boardId)}
@@ -915,7 +962,7 @@ function saveAlertedSet(key: string, setObj: Set<string>) {
       )}
       {quickTask && (
         <QuickTaskModal
-          key="quick-task"
+          key="quick-task" refresh={accountFeed.refresh}
           boardId={quickTask.boardId}
           onClose={() => setQuickTask(null)}
           onCreated={(cardId, boardId) => handleOpenCard(cardId, boardId)}
@@ -929,7 +976,7 @@ function saveAlertedSet(key: string, setObj: Set<string>) {
       {/* Card Detail */}
       {openCardId && !scheduleEditorOpen && (
         <TaskSheet
-          key="task-sheet"
+          key={openCardId}
           cardId={openCardId}
           boardId={openCardBoardId}
           onClose={() => { setOpenCardId(null); setOpenCardBoardId(null); }}
@@ -961,6 +1008,7 @@ function saveAlertedSet(key: string, setObj: Set<string>) {
 
       {/* Mobile Quick Bottom Navigation Bar */}
       <MobileBottomNav
+        onNewTask={() => setQuickTask(inProject ? { boardId: activeBoardId } : {})}
         page={page}
         inboxUnread={inboxUnread}
         onNavigate={p => {
@@ -1003,5 +1051,6 @@ function saveAlertedSet(key: string, setObj: Set<string>) {
       {/* Global Centered Confirmation Dialog */}
       <ConfirmModal />
     </div>
+    </MeetingHost>
   );
 }

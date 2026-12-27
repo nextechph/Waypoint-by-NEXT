@@ -1,3 +1,4 @@
+import { EmptyArt, type Illustration } from './EmptyArt';
 import React from 'react';
 import { motion } from 'framer-motion';
 import type { Member } from '../../types';
@@ -141,10 +142,10 @@ export function SummitCover({ id, color, height = 92 }: { id: string; color?: st
 }
 
 /* ── Empty state ─────────────────────────────────────────── */
-export function EmptyState({ title, body, action }: { title: string; body?: string; action?: React.ReactNode }) {
+export function EmptyState({ title, body, action, illustration }: { illustration: Illustration; title: string; body?: string; action?: React.ReactNode }) {
   return (
     <div className="wp-empty">
-      <ProjectGlyph id={title} variant={0} size={64} />
+      <EmptyArt kind={illustration}/>
       <RevealLines className="wp-empty-text">
         <div className="wp-empty-title">{title}</div>
         {body && <div className="wp-empty-body">{body}</div>}

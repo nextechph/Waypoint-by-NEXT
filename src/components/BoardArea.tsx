@@ -227,6 +227,7 @@ export default function BoardArea({
             style={{ width: '100%', height: '100%', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
           >
             <RoadmapView
+              filterMemberId={filterMemberId}
               board={board}
               onOpenCard={onOpenCard}
               isObserver={isObserver}
@@ -260,20 +261,7 @@ export default function BoardArea({
                   whileTap={{ scale: 0.92 }}
                   onClick={goToday}
                   title="Jump to current month"
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    cursor: 'pointer',
-                    fontSize: 11.5,
-                    fontWeight: 600,
-                    color: (calendarYear === today.getFullYear() && calendarMonth === today.getMonth())
-                      ? 'hsl(var(--muted-foreground))'
-                      : 'hsl(var(--primary))',
-                    padding: '4px 10px',
-                    borderRadius: 9999,
-                    boxShadow: 'var(--neu-shadow-raised-sm)',
-                    opacity: (calendarYear === today.getFullYear() && calendarMonth === today.getMonth()) ? 0.7 : 1,
-                  }}
+                  className="wp-btn wp-btn-ghost"
                 >
                   Today
                 </motion.button>
@@ -282,7 +270,7 @@ export default function BoardArea({
                     whileTap={{ scale: 0.92 }}
                     onClick={goPrevMonth}
                     title="Previous month"
-                    style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, borderRadius: 8, boxShadow: 'var(--neu-shadow-raised-sm)', color: 'hsl(var(--foreground))' }}
+                    className="wp-icon-ghost bordered"
                   >
                     <ChevronLeft size={15} />
                   </motion.button>
@@ -290,7 +278,7 @@ export default function BoardArea({
                     whileTap={{ scale: 0.92 }}
                     onClick={goNextMonth}
                     title="Next month"
-                    style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, borderRadius: 8, boxShadow: 'var(--neu-shadow-raised-sm)', color: 'hsl(var(--foreground))' }}
+                    className="wp-icon-ghost bordered"
                   >
                     <ChevronRight size={15} />
                   </motion.button>
@@ -318,6 +306,11 @@ export default function BoardArea({
                 return (
                   <div
                     key={i}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedCalendarDate(d); }
+                    }}
                     className={`glass-calendar-day ${isToday ? 'is-today' : ''}`}
                     style={{ opacity: isCurrentMonth ? 1 : 0.38 }}
                     onClick={() => setSelectedCalendarDate(d)}
@@ -336,7 +329,7 @@ export default function BoardArea({
                             letterSpacing: '0.02em',
                           }}
                         >
-                          {dayCards.length} {dayCards.length === 1 ? 'task' : 'tasks'}
+                          {dayCards.length}<span className="calendar-count-unit"> {dayCards.length === 1 ? 'task' : 'tasks'}</span>
                         </span>
                       ) : <span />}
 
@@ -397,11 +390,6 @@ export default function BoardArea({
                           </span>
                         </div>
                       ))}
-                      {dayCards.length > 2 && (
-                        <span style={{ fontSize: 9.5, fontWeight: 700, color: 'hsl(var(--primary))', paddingLeft: 2 }}>
-                          +{dayCards.length - 2} more...
-                        </span>
-                      )}
                     </div>
                   </div>
                 );
@@ -418,6 +406,7 @@ export default function BoardArea({
             animate="animate"
             exit="exit"
             className="board-area"
+            data-background={board.background||'default'}
             style={{ transformStyle: isMobile ? undefined : 'preserve-3d' }}
           >
             {/* Docked Inbox Drawer - sits as first column, shifting all columns to the right (Desktop only) */}

@@ -280,6 +280,10 @@ export function useSlidingPill<T extends HTMLElement>(activeKey: unknown, select
     const apply = () => {
       pill.style.transform = `translateX(${tab.offsetLeft}px)`;
       pill.style.width = `${tab.offsetWidth}px`;
+      if (bar.classList.contains('wp-glide')) {
+        pill.style.transform = `translate(${tab.offsetLeft}px, ${tab.offsetTop}px)`;
+        pill.style.height = `${tab.offsetHeight}px`;
+      }
     };
     if (!animate) {
       const prevT = pill.style.transition;

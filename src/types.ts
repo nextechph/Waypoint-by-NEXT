@@ -100,11 +100,14 @@ export interface Column {
   cards: Card[];
 }
 
+export type BoardBackground = 'default' | 'slate' | 'ocean' | 'forest' | 'dusk' | 'summit';
+
 export interface Board {
   id: string;
   name: string;
   color: string;
   type?: 'board' | 'roadmap';
+  background?: BoardBackground;
   description?: string;
   createdBy?: string; // email of the user who created this board
   members: Member[];
@@ -114,6 +117,8 @@ export interface Board {
 }
 
 export interface Notification {
+  accountItem?: string;
+  memoId?: string;
   id: string;
   title: string;
   sub: string;
@@ -206,16 +211,16 @@ export const AVATAR_COLORS = [
 ] as const;
 
 export const LABELS = [
-  { id: 'general',  name: 'General',  color: '#6B7280' },
-  { id: 'task',     name: 'Task',     color: '#80858E' },
-  { id: 'planning', name: 'Planning', color: '#80858E' },
-  { id: 'research', name: 'Research', color: '#9CA3AF' },
-  { id: 'review',   name: 'Review',   color: '#6B7280' },
-  { id: 'urgent',   name: 'Urgent',   color: '#8A8F98' },
-  { id: 'done',     name: 'Done',     color: '#9CA3AF' },
-  { id: 'design',   name: 'Design',   color: '#80858E' },
-  { id: 'feature',  name: 'Feature',  color: '#6B7280' },
-  { id: 'bug',      name: 'Bug',      color: '#8A8F98' },
-  { id: 'backend',  name: 'Backend',  color: '#7A7F88' },
-  { id: 'frontend', name: 'Frontend', color: '#80858E' },
+  { id: 'general',  name: 'General',  color: '#8290a4' },
+  { id: 'task',     name: 'Task',     color: '#598ce0' },
+  { id: 'planning', name: 'Planning', color: '#9475db' },
+  { id: 'research', name: 'Research', color: '#25a5a0' },
+  { id: 'review',   name: 'Review',   color: '#c69739' },
+  { id: 'urgent',   name: 'Urgent',   color: '#e05d70' },
+  { id: 'done',     name: 'Done',     color: '#40a675' },
+  { id: 'design',   name: 'Design',   color: '#d171af' },
+  { id: 'feature',  name: 'Feature',  color: '#549dce' },
+  { id: 'bug',      name: 'Bug',      color: '#dd794d' },
+  { id: 'backend',  name: 'Backend',  color: '#707dd2' },
+  { id: 'frontend', name: 'Frontend', color: '#69a14d' },
 ] as const;

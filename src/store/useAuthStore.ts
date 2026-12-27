@@ -54,6 +54,9 @@ interface AuthState {
   deleteAccount: () => Promise<{ success: boolean; error?: string }>;
 }
 
+export { localDemoEnabled } from '../lib/supabase';
+import { localDemoEnabled } from '../lib/supabase';
+
 async function hashPassword(pass: string): Promise<string> {
   const salt = 'waypoint_auth_salt_v3_sha256_';
   const encoder = new TextEncoder();
@@ -208,6 +211,17 @@ export const useAuthStore = create<AuthState>()(
 
       signUpWithEmail: async (name, email, password) => {
         const cleanEmail = email.trim().toLowerCase();
+
+        if (localDemoEnabled) {
+          const result = await get().signInWithEmail(cleanEmail, password);
+          const user = get().user;
+          if (result.success && user) {
+            const profile = { ...user, name: name.trim() || user.name };
+            const accounts = get().accounts.filter(account => account.email !== cleanEmail);
+            set({ user: profile, accounts: [...accounts, { ...profile, createdAt: new Date().toISOString() }] });
+          }
+          return result;
+        }
 
         if (isSupabaseConfigured()) {
           try {
@@ -388,8 +402,21 @@ export const useAuthStore = create<AuthState>()(
         }
 
         // Local Fallback mode
-        const { accounts } = get();
-        const account = accounts.find(a => a.email.toLowerCase() === cleanEmail);
+        const account = get().accounts.find(a => a.email.toLowerCase() === cleanEmail);
+        if (localDemoEnabled) {
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || !password.trim()) {
+            return { success: false, error: 'Enter a valid email and a nonempty password.' };
+          }
+          const user: AuthUser = {
+            id: account?.id ?? `local_${cleanEmail}`,
+            name: account?.name ?? cleanEmail.split('@')[0],
+            email: cleanEmail,
+            avatarUrl: account?.avatarUrl,
+            provider: 'email',
+          };
+          set({ user, isAuthenticated: true });
+          return { success: true };
+        }
         if (!account) {
           return { success: false, error: 'Account not found! Please sign up first.' };
         }
@@ -611,6 +638,6 @@ export const useAuthStore = create<AuthState>()(
         }
       },
     }),
-    { name: 'waypoint_auth_store_v4' }
+    { name: localDemoEnabled ? 'waypoint_local_demo' : 'waypoint_auth_store_v4' }
   )
 );

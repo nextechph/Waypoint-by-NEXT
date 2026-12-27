@@ -1,3 +1,6 @@
+import {BoardBackgroundPicker} from './BoardBackgroundPicker';
+import {ImageSquare} from '@phosphor-icons/react';
+import {Choice} from './ui/Select';
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useWorkStore } from '../store/useWorkStore';
@@ -9,7 +12,7 @@ import { AvatarStack, MemberAvatar, ProgressBar } from './wp/primitives';
 import { useProjectActions } from './wp/useProjectActions';
 import { dropdownMotion } from '../lib/motion';
 import { NumberPop, useSlidingPill } from './ui/transitions';
-import { Plus, MoreHorizontal, Users, Mail, Pencil, Trash2, LogOut, Filter, X, Inbox, SquaresFour, Flag, Kanban, Calendar, FileText, Activity, Milestone } from './ui/icons';
+import { MessageSquare, FolderClosed, Plus, MoreHorizontal, Users, Mail, Pencil, Trash2, LogOut, Filter, X, Inbox, SquaresFour, Flag, Kanban, Calendar, FileText, Activity, Path } from './ui/icons';
 
 interface Props {
   tab: ProjectTab;
@@ -49,6 +52,7 @@ export default function ProjectHeader({
 
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState('');
+  const [backgroundBoardId,setBackgroundBoardId]=useState<string>();
   const [menuOpen, setMenuOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -82,10 +86,12 @@ export default function ProjectHeader({
 
   const tabs: Array<{ id: ProjectTab; label: string; icon: typeof Flag }> = [
     { id: 'overview', label: 'Overview', icon: SquaresFour },
+    { id: 'tasks', label: isRoadmap ? 'Roadmap' : 'Board', icon: isRoadmap ? Path : Kanban },
     { id: 'milestones', label: 'Milestones', icon: Flag },
-    { id: 'tasks', label: isRoadmap ? 'Roadmap' : 'Tasks', icon: isRoadmap ? Milestone : Kanban },
     { id: 'calendar', label: 'Calendar', icon: Calendar },
-    { id: 'files', label: 'Files', icon: FileText },
+    { id: 'chat', label: 'Chat', icon: MessageSquare },
+    { id: 'notes', label: 'Notes', icon: FileText },
+    { id: 'files', label: 'Files', icon: FolderClosed },
     { id: 'activity', label: 'Activity', icon: Activity },
   ];
   const workView = tab === 'tasks' || tab === 'calendar';
@@ -103,6 +109,7 @@ export default function ProjectHeader({
             <span>{isRoadmap ? 'Roadmap' : 'Task board'}</span>
             <span className="wp-dot-sep" />
             <span><NumberPop value={stats.done} />/<NumberPop value={stats.total} /> complete</span>
+            {stats.overdue>0 && <span className="ux-attention">{stats.overdue} overdue</span>}
             {isObserver && (
               <>
                 <span className="wp-dot-sep" />
@@ -150,8 +157,8 @@ export default function ProjectHeader({
             <div className="wp-eyebrow">Team</div>
             <AvatarStack members={members} size={26} max={4} onClick={onManageMembers} />
           </div>
-          {!isObserver && (
-            <button type="button" className="wp-btn wp-btn-outline" onClick={onNewTask}>
+          {!isObserver && !(isRoadmap && tab==='tasks') && (
+            <button type="button" className="wp-btn wp-btn-primary" onClick={onNewTask}>
               <Plus size={15} weight="bold" /> New task
             </button>
           )}
@@ -179,6 +186,9 @@ export default function ProjectHeader({
                       </button>
                     </>
                   )}
+                  {editable&&!isRoadmap&&<button type="button" className="wp-menu-item" onClick={()=>{
+                    setMenuOpen(false);setBackgroundBoardId(board.id);
+                  }}><ImageSquare size={16}/>Board background</button>}
                   <div className="wp-menu-sep" />
                   <button
                     type="button"
@@ -195,9 +205,14 @@ export default function ProjectHeader({
         </div>
       </div>
 
-      {!workView && <MilestoneStepper board={board} onOpenCard={onOpenCard} />}
+      {backgroundBoardId===board.id&&<BoardBackgroundPicker key={board.id} board={board} close={()=>setBackgroundBoardId(undefined)}/>}
+      {tab==='milestones' && <MilestoneStepper board={board} onOpenCard={onOpenCard} />}
 
       <div className="wp-tabs-row">
+        <Choice className="ux-project-select" aria-label="Project view" value={tab} onChange={choice=>onSelectTab(choice as ProjectTab)}>
+          {tabs.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}
+        </Choice>
+        {!isRoadmap && tab==='tasks' && <button className="wp-filter-btn ux-backlog" aria-pressed={showInbox} onClick={onToggleInbox}>Backlog {inboxCount}</button>}
         <div ref={tabBar.barRef} className="wp-tabs has-pill" role="tablist">
           {tabBar.pill}
           {tabs.map(t => (
@@ -218,16 +233,16 @@ export default function ProjectHeader({
               type="button"
               className={`wp-tab wp-tab-toggle${showInbox ? ' active' : ''}`}
               onClick={onToggleInbox}
-              title="Backlog inbox"
+              title="Project backlog"
             >
               <Inbox size={16} />
-              Inbox
+              Backlog
               {inboxCount > 0 && <span className="wp-count"><NumberPop value={inboxCount} /></span>}
             </button>
           )}
         </div>
 
-        <div ref={filterRef} style={{ position: 'relative', visibility: workView ? undefined : 'hidden' }}>
+        <div ref={filterRef} style={{ position: 'relative', display: workView ? undefined : 'none' }}>
           {filterMember ? (
             <span className="wp-filter-chip">
               <MemberAvatar member={filterMember} size={18} ring={false} />

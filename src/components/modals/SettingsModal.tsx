@@ -241,7 +241,7 @@ export default function SettingsModal({ initialTab = 'profile', onClose }: Props
         style={{
           maxWidth: 740,
           width: 'min(740px, calc(100vw - 16px))',
-          height: 560,
+          height: activeTab === 'profile' ? 624 : 560,
           maxHeight: '92dvh',
           display: 'flex',
           flexDirection: 'column',
@@ -552,7 +552,7 @@ export default function SettingsModal({ initialTab = 'profile', onClose }: Props
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 6 }}>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 6, position: 'sticky', bottom: -20, background: 'hsl(var(--card))', paddingBlock: 8 }}>
                     <motion.button
                       whileTap={{ scale: 0.95 }}
                       type="submit"

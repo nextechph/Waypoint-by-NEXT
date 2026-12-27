@@ -1,14 +1,16 @@
+import { VideoCamera, ChatCircle, Cloud, NotePencil } from '@phosphor-icons/react';
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { AppPage } from '../../lib/workspace';
 import { DUR, EASE_SMOOTH_OUT, dropdownMotion, morphIconTransition, tabsTransition } from '../../lib/motion';
 import { Badge } from '../ui/transitions';
-import { Home, CheckSquare, FolderClosed, Inbox, Plus, KanbanSquare, Milestone, Path, Calendar } from '../ui/icons';
+import { Home, CheckSquare, FolderClosed, Bell, MoreHorizontal, Plus, KanbanSquare, Milestone, Path, Calendar } from '../ui/icons';
 
 interface MobileBottomNavProps {
   page: AppPage;
   inboxUnread: boolean;
   onNavigate: (page: AppPage) => void;
+  onNewTask: () => void;
   onCreateBoard: () => void;
   onCreateRoadmap: () => void;
 }
@@ -29,8 +31,8 @@ const STOPS: Stop[] = [
   { key: 'dashboard', label: 'Today', icon: Home, pages: ['dashboard'] },
   { key: 'mywork', label: 'Work', icon: CheckSquare, pages: ['mywork'] },
   { key: 'projects', label: 'Projects', icon: FolderClosed, pages: ['projects', 'board', 'roadmap'] },
-  { key: 'plan', label: 'Plan', icon: Path, pages: ['timeline', 'calendar'] },
-  { key: 'inbox', label: 'Inbox', icon: Inbox, pages: ['inbox'] },
+  { key: 'inbox', label: 'Notifications', icon: Bell, pages: ['inbox'] },
+  { key: 'plan', label: 'More', icon: MoreHorizontal, pages: ['timeline', 'calendar','chat','meetings','files','notes'] },
 ];
 
 const createPop = dropdownMotion('bottom-right');
@@ -40,9 +42,9 @@ const planPop = dropdownMotion('bottom-center');
  * The "route bar": a floating capsule with a dotted route running through it. Each
  * destination is a stop on that route; the current one becomes an inverted marker that
  * slides along the route and reveals its label. The Plan stop opens a Timeline / Calendar
- * choice, and the plus button beside the bar opens a choice of task board or roadmap.
+ * choice, and the plus button beside the bar opens the creation menu.
  */
-export default function MobileBottomNav({ page, inboxUnread, onNavigate, onCreateBoard, onCreateRoadmap }: MobileBottomNavProps) {
+export default function MobileBottomNav({ page, inboxUnread, onNavigate, onNewTask, onCreateBoard, onCreateRoadmap }: MobileBottomNavProps) {
   const [menu, setMenu] = useState<Menu>(null);
   const dockRef = useRef<HTMLDivElement>(null);
 
@@ -75,6 +77,10 @@ export default function MobileBottomNav({ page, inboxUnread, onNavigate, onCreat
         {menu === 'create' && (
           <motion.div key="create" className="wp-route-create" role="menu" {...createPop}>
             <span className="wp-route-create-eyebrow">Create new</span>
+            <button type="button" role="menuitem" className="wp-route-create-item" onClick={pick(onNewTask)}>
+              <span className="wp-route-create-icon"><CheckSquare size={20} /></span>
+              <span className="wp-route-create-text"><strong>Task</strong><small>Add work to an existing project</small></span>
+            </button>
             <button type="button" role="menuitem" className="wp-route-create-item" onClick={pick(onCreateBoard)}>
               <span className="wp-route-create-icon"><KanbanSquare size={20} /></span>
               <span className="wp-route-create-text">
@@ -93,10 +99,16 @@ export default function MobileBottomNav({ page, inboxUnread, onNavigate, onCreat
         )}
         {menu === 'plan' && (
           <motion.div key="plan" className="wp-route-create plan" role="menu" {...planPop}>
-            <span className="wp-route-create-eyebrow">Plan</span>
+            <span className="wp-route-create-eyebrow">Workspace</span>
+            {([['chat','Messages',ChatCircle],['meetings','Meetings',VideoCamera],['files','Drive',Cloud],['notes','Notes',NotePencil]] as const).map(([id,label,Icon])=>
+              <button key={id} type="button" role="menuitem" aria-current={page===id?'page':undefined} className={`wp-route-create-item${page===id?' current':''}`} onClick={pick(()=>onNavigate(id))}>
+                <span className="wp-route-create-icon"><Icon size={20}/></span>
+                <span className="wp-route-create-text"><strong>{label}</strong></span>
+              </button>)}
             <button
               type="button"
               role="menuitem"
+              aria-current={page === 'timeline' ? 'page' : undefined}
               className={`wp-route-create-item${page === 'timeline' ? ' current' : ''}`}
               onClick={pick(() => onNavigate('timeline'))}
             >
@@ -109,6 +121,7 @@ export default function MobileBottomNav({ page, inboxUnread, onNavigate, onCreat
             <button
               type="button"
               role="menuitem"
+              aria-current={page === 'calendar' ? 'page' : undefined}
               className={`wp-route-create-item${page === 'calendar' ? ' current' : ''}`}
               onClick={pick(() => onNavigate('calendar'))}
             >
@@ -142,15 +155,15 @@ export default function MobileBottomNav({ page, inboxUnread, onNavigate, onCreat
               {active && <motion.span layoutId="wp-route-marker" className="wp-route-marker" transition={tabsTransition} />}
               <span className="wp-route-stop-inner">
                 <span className="wp-route-icon">
-                  <Icon size={20} weight={active ? 'fill' : 'regular'} />
+                  <Icon size={isPlan ? 22 : 20} weight={isPlan ? 'bold' : active ? 'fill' : 'regular'} />
                   {key === 'inbox' && <Badge open={inboxUnread && !active} className="wp-dot-badge" />}
                 </span>
                 {active && (
                   <motion.span
                     key={label}
                     className="wp-route-label"
-                    initial={{ opacity: 0, width: 0 }}
-                    animate={{ opacity: 1, width: 'auto' }}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
                     transition={{ duration: DUR.fast / 1000, ease: EASE_SMOOTH_OUT }}
                   >
                     {label}
@@ -166,7 +179,7 @@ export default function MobileBottomNav({ page, inboxUnread, onNavigate, onCreat
         type="button"
         className="wp-route-new"
         onClick={() => toggle('create')}
-        aria-label={menu === 'create' ? 'Close create menu' : 'Create board or roadmap'}
+        aria-label={menu === 'create' ? 'Close create menu' : 'Create task, board or roadmap'}
         aria-haspopup="menu"
         aria-expanded={menu === 'create'}
       >
