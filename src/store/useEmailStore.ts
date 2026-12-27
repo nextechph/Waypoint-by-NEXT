@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware';
 import type { EmailNotificationLog, EmailSettings, Member } from '../types';
 import { uid } from '../utils';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import {cloudEmailEnabled} from '../lib/cloudEmail';
 
 const PIPEDREAM_WEBHOOK_URL = (import.meta.env.VITE_PIPEDREAM_WEBHOOK_URL || '').trim();
 
@@ -227,9 +228,10 @@ export const useEmailStore = create<EmailState>()(
 
       updateSettings: (patch) => set(s => ({ settings: { ...s.settings, ...patch } })),
 
-      isConfigured: () => Boolean(PIPEDREAM_WEBHOOK_URL),
+      isConfigured: () => cloudEmailEnabled() || Boolean(PIPEDREAM_WEBHOOK_URL),
 
       sendEmailNotification: async ({ recipient, subject, body, eventType, metadata }) => {
+        if (cloudEmailEnabled()) return;
         const { settings } = get();
         if (!settings.enabled) return;
 
@@ -351,6 +353,12 @@ export const useEmailStore = create<EmailState>()(
       },
 
       testEmailNotification: async (recipientEmail: string) => {
+        if (cloudEmailEnabled()) {
+          const {data,error}=await supabase.rpc('queue_waypoint_test_email');
+          if(error)return {success:false,message:'Could not queue a test. Sign in with a verified email and try again.'};
+          return data?{success:true,message:'Test email queued for your account address.'}
+            :{success:false,message:'Wait 10 minutes before queuing another test email.'};
+        }
         if (!PIPEDREAM_WEBHOOK_URL) {
           return { success: false, message: 'Pipedream webhook URL is not configured in the deployment environment (VITE_PIPEDREAM_WEBHOOK_URL).' };
         }

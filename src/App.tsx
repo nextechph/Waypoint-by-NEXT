@@ -1,3 +1,4 @@
+import {cloudEmailEnabled} from './lib/cloudEmail';
 import { useAccountFeed } from './lib/useAccountFeed';
 import { MeetingHost } from './components/MeetingHost';
 import MeetingsPage from './components/pages/MeetingsPage';
@@ -971,7 +972,9 @@ function saveAlertedSet(key: string, setObj: Set<string>) {
         />
       )}
       {showMembers && <MembersModal key="members" onClose={() => setShowMembers(false)} />}
-      {showEmail && <EmailNotifModal key="email" onClose={() => setShowEmail(false)} />}
+      {showEmail && (cloudEmailEnabled()
+        ? <SettingsModal key="email" initialTab="email" onClose={() => setShowEmail(false)} />
+        : <EmailNotifModal key="email" onClose={() => setShowEmail(false)} />)}
 
       {/* Card Detail */}
       {openCardId && !scheduleEditorOpen && (

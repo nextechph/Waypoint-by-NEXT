@@ -85,3 +85,59 @@ Configure the Supabase Edge Function secrets `LIVEKIT_URL` (wss), `LIVEKIT_API_K
 Meeting codes use a three-four-three letter format. Verified guest accounts request admission, and the host approves or declines from the meeting. Direct calls use the conversation’s email addresses as the guest list. The Edge Function checks access before issuing a room-scoped token. Old invitations are no longer valid once the updated function is deployed. Recreate an instant link or edit a previously scheduled meeting to issue a new code.
 
 Verify with two separate accounts over HTTPS. Confirm that a guest remains in the waiting room until admitted and that declining prevents token issuance. Also check that an uninvited account cannot join a direct call. Demo calls only connect tabs in the same browser profile on the same origin.
+
+## Gmail SMTP notifications
+
+The hosted worker delivers task assignments, completion and reopening alerts,
+card comment mentions, and project deadlines within 24 hours on either side of
+the due time. The **Day planner reminders** toggle sends one private email for
+each dated personal task due within the next 24 hours. The worker uses committed
+Supabase data, so leaving Waypoint does not stop the scheduler.
+Each reminder is deduplicated by task, due date, type, and recipient. Email
+preferences belong to the recipient's verified account and default to off.
+
+### Deploy
+
+1. Apply `migrations/202612270005_email_notifications.sql` and then
+   `migrations/202612270006_planner_email_reminders.sql` after the previous
+   migrations. The destructive root schema is for initial setup only.
+2. Use a Gmail account that supports app passwords. Enable 2-Step Verification
+   and create an app password. Set `GMAIL_SMTP_USER` (the full address),
+   `GMAIL_SMTP_APP_PASSWORD`, and a long random
+   `WAYPOINT_EMAIL_CRON_SECRET` in Supabase Edge Function secrets. Use the
+   Supabase dashboard or `supabase secrets set --env-file <private-file>`.
+   SMTP uses implicit TLS on `smtp.gmail.com:465`. Supabase Edge Functions
+   block ports 25 and 587. Credentials belong in Edge Function secrets and
+   Supabase Vault. Browser environment variables are public.
+3. From the linked Supabase project, deploy with
+   `supabase functions deploy email-notifications --no-verify-jwt`. The worker
+   requires the dedicated cron secret in the request header. It accepts no
+   recipient or message from the request and uses the built-in service role
+   only to claim and update server-generated jobs.
+4. In Supabase Vault create `waypoint_email_project_url` with the project’s
+   HTTPS URL and `waypoint_email_cron_secret` with the same cron secret.
+   Run `scripts/schedule-email-notifications.sql` in the SQL Editor. Check
+   that the named job runs once per minute in Supabase Cron.
+5. Set `VITE_SERVER_EMAIL=true` in the hosted frontend environment and
+   rebuild. The Email Updates page uses account-level preferences and
+   suppresses browser webhook sends. Accounts can opt in and queue a test to
+   their own verified address. The legacy webhook remains available to
+   deployments that leave the flag off.
+
+### Verify delivery
+
+Send a test from **Settings → Email Updates** using a verified account you
+control and allow for the next scheduler run. Check the Edge Function logs and
+the inbox. With two opted-in staging accounts, verify assignments, status
+changes and mentions. Give a task a due date within 24 hours, close all app
+tabs, and confirm the reminder still arrives. The scheduled worker retries
+failed sends up to five attempts. SMTP has no exactly-once guarantee if a
+message is accepted immediately before the worker loses its database
+connection. Gmail sending limits apply.
+
+For planner reminders, turn on both **Enable Email Delivery** and **Day planner
+reminders**, add a dated personal task in Today or Calendar, and close all app tabs.
+Verify that a completed, trashed, or rescheduled task does not send a stale reminder.
+
+Local demo data and personal notes stay browser-local and are outside this
+server queue.

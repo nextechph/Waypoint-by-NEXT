@@ -1,4 +1,5 @@
-import React, { useState, useRef } from 'react';
+import {cloudEmailEnabled,loadCloudEmailPreferences,saveCloudEmailPreferences,type CloudEmailPreferences} from '../../lib/cloudEmail';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   X, Sun, Moon, Bell, Shield, Sliders, Mail, Tag, Plus, Trash2, Check,
   AlertTriangle, Upload, Download, RefreshCw, Send, CheckCircle2, User, Camera, Image, Sparkles,
@@ -61,9 +62,36 @@ export default function SettingsModal({ initialTab = 'profile', onClose }: Props
 
   const boards = getVisibleBoards(user?.email);
 
-  const emailSettings = useEmailStore(s => s.settings);
-  const updateEmailSettings = useEmailStore(s => s.updateSettings);
-  const isEmailConfigured = useEmailStore(s => s.isConfigured());
+  const localEmailSettings = useEmailStore(s => s.settings);
+  const updateLocalEmailSettings = useEmailStore(s => s.updateSettings);
+  const serverEmail = cloudEmailEnabled();
+  const [cloudPreferences,setCloudPreferences]=useState<CloudEmailPreferences>();
+  const [savingPreferences,setSavingPreferences]=useState(false);
+  const emailSettings=serverEmail?(cloudPreferences??{...localEmailSettings,enabled:false}):localEmailSettings;
+  const userId=user?.id;
+  useEffect(()=>{
+    if(!serverEmail||activeTab!=='email'||!userId)return;
+    let active=true;
+    setCloudPreferences(undefined);
+    loadCloudEmailPreferences(userId).then(value=>{
+      if(active)setCloudPreferences(value);
+    }).catch(()=>{
+      if(active)showToast('Could not load email preferences','error');
+    });
+    return ()=>{active=false;};
+  },[activeTab,serverEmail,userId,showToast]);
+
+  async function updateEmailSettings(patch:Partial<CloudEmailPreferences>){
+    if(!serverEmail){updateLocalEmailSettings(patch);return;}
+    if(!userId||!cloudPreferences||savingPreferences)return;
+    setSavingPreferences(true);
+    try{
+      await saveCloudEmailPreferences(userId,patch);
+      setCloudPreferences(current=>current?{...current,...patch}:current);
+    }catch{
+      showToast('Could not save email preferences','error');
+    }finally{setSavingPreferences(false);}
+  }
   const [isSendingTestEmail, setIsSendingTestEmail] = useState(false);
 
   // Profile Edit Local State
@@ -207,13 +235,13 @@ export default function SettingsModal({ initialTab = 'profile', onClose }: Props
   };
 
   const handleSendTestEmail = async () => {
-    if (!testEmail.trim()) {
+    if (!serverEmail && !testEmail.trim()) {
       showToast('Please enter an email address', 'error');
       return;
     }
     setIsSendingTestEmail(true);
     try {
-      const res = await useEmailStore.getState().testEmailNotification(testEmail.trim());
+      const res = await useEmailStore.getState().testEmailNotification(serverEmail?(user?.email??''):testEmail.trim());
       if (res.success) {
         showToast(res.message, 'success');
       } else {
@@ -716,7 +744,7 @@ export default function SettingsModal({ initialTab = 'profile', onClose }: Props
               <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                 <div>
                   <h3 style={{ fontSize: 14, fontWeight: 700, color: 'hsl(var(--foreground))', marginBottom: 2 }}>Automated Email Notifications</h3>
-                  <p style={{ fontSize: 12, color: 'hsl(var(--muted-foreground))' }}>Automated emails for task assignments, deadlines, @mentions, and board movements.</p>
+                  <p style={{ fontSize: 12, color: 'hsl(var(--muted-foreground))' }}>Automated emails for task assignments, deadlines, @mentions, and task status changes.{serverEmail?' You can also turn on reminders for your personal planner.':''}</p>
                 </div>
 
                 {/* Master Switch */}
@@ -728,10 +756,8 @@ export default function SettingsModal({ initialTab = 'profile', onClose }: Props
                   <Toggle
                     on={emailSettings.enabled}
                     label="Enable Email Delivery"
-                    onChange={next => {
-                      updateEmailSettings({ enabled: next });
-                      showToast(next ? 'Email notifications enabled' : 'Email notifications paused', 'info');
-                    }}
+                    disabled={serverEmail&&(!cloudPreferences||savingPreferences)}
+                    onChange={next => void updateEmailSettings({ enabled: next })}
                   />
                 </label>
 
@@ -750,19 +776,24 @@ export default function SettingsModal({ initialTab = 'profile', onClose }: Props
                   <div style={{ fontSize: 12.5, fontWeight: 600, color: 'hsl(var(--foreground))' }}>Notification Triggers</div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                     <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'hsl(var(--foreground))', cursor: 'pointer' }}>
-                      <Toggle on={emailSettings.notifyOnAssign} onChange={next => updateEmailSettings({ notifyOnAssign: next })} />
+                      <Toggle disabled={serverEmail&&(!cloudPreferences||savingPreferences)} on={emailSettings.notifyOnAssign} onChange={next => updateEmailSettings({ notifyOnAssign: next })} />
                       Notify member on task assignment
                     </label>
                     <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'hsl(var(--foreground))', cursor: 'pointer' }}>
-                      <Toggle on={emailSettings.notifyOnDue} onChange={next => updateEmailSettings({ notifyOnDue: next })} />
+                      <Toggle disabled={serverEmail&&(!cloudPreferences||savingPreferences)} on={emailSettings.notifyOnDue} onChange={next => updateEmailSettings({ notifyOnDue: next })} />
                       Notify member on due dates & overdue alerts
                     </label>
+                    {serverEmail&&<label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'hsl(var(--foreground))', cursor: 'pointer' }}>
+                      <Toggle label="Day planner reminders" disabled={!cloudPreferences||savingPreferences}
+                        on={cloudPreferences?.notifyOnPlanner??false} onChange={next=>void updateEmailSettings({notifyOnPlanner:next})} />
+                      Day planner reminders
+                    </label>}
                     <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'hsl(var(--foreground))', cursor: 'pointer' }}>
-                      <Toggle on={emailSettings.notifyOnStatusChange} onChange={next => updateEmailSettings({ notifyOnStatusChange: next })} />
+                      <Toggle disabled={serverEmail&&(!cloudPreferences||savingPreferences)} on={emailSettings.notifyOnStatusChange} onChange={next => updateEmailSettings({ notifyOnStatusChange: next })} />
                       Notify member on task status changes (completed / reopened)
                     </label>
                     <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'hsl(var(--foreground))', cursor: 'pointer' }}>
-                      <Toggle on={emailSettings.notifyOnMention ?? true} onChange={next => updateEmailSettings({ notifyOnMention: next })} />
+                      <Toggle disabled={serverEmail&&(!cloudPreferences||savingPreferences)} on={emailSettings.notifyOnMention ?? true} onChange={next => updateEmailSettings({ notifyOnMention: next })} />
                       Notify member on @mentions in comments
                     </label>
                   </div>
@@ -770,16 +801,17 @@ export default function SettingsModal({ initialTab = 'profile', onClose }: Props
 
                 {/* Test Dispatch */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <label style={{ fontSize: 12, fontWeight: 600, color: 'hsl(var(--foreground))' }}>Send Instant Test Notification</label>
+                  <label style={{ fontSize: 12, fontWeight: 600, color: 'hsl(var(--foreground))' }}>Send a test email</label>
                   <div style={{ display: 'flex', gap: 8 }}>
-                    <input
+                    {serverEmail?<span className="text-input">{user?.email}</span>:<input
+                      aria-label="Test email recipient"
                       type="email"
                       placeholder="recipient@company.com"
                       value={testEmail}
                       onChange={e => setTestEmail(e.target.value)}
                       className="text-input"
                       style={{ height: 36, fontSize: 12.5, flex: 1 }}
-                    />
+                    />}
                     <motion.button
                       whileTap={{ scale: 0.95 }}
                       className="btn btn-primary"
